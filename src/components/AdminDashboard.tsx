@@ -1312,14 +1312,81 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       const regDocRef = doc(collection(db, 'openplay_registrations'));
       regId = regDocRef.id;
     }
-    const finalPayload = { ...payload, id: regId };
+    const resolvedBookingRef =
+      payload.bookingReference || `OP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    const resolvedCompanyId =
+      payload.companyId || targetEvent?.companyId || (user as any)?.companyId || '';
+    const resolvedCompanyName =
+      payload.companyName || targetEvent?.companyName || (user as any)?.companyName || '';
+    const resolvedPlayerEmail = (payload.playerEmail || payload.userEmail || '').trim();
+    const matchedPlayerAcc = resolvedPlayerEmail
+      ? users.find((u) => (u.email || '').trim().toLowerCase() === resolvedPlayerEmail.toLowerCase())
+      : undefined;
+    const resolvedPlayerUid = payload.playerUid || payload.userId || matchedPlayerAcc?.uid || undefined;
+
+    const finalPayload = {
+      ...payload,
+      id: regId,
+      bookingReference: resolvedBookingRef,
+      companyId: resolvedCompanyId,
+      companyName: resolvedCompanyName,
+      playerUid: resolvedPlayerUid,
+      userId: resolvedPlayerUid,
+    };
     const cleanPayload = Object.fromEntries(
       Object.entries(finalPayload).filter(([_, v]) => v !== undefined)
+    );
+
+    const correspondingBooking: any = {
+      id: regId,
+      bookingReference: resolvedBookingRef,
+      bookingType: 'open_play',
+      openPlayEventId: targetEvent?.id || payload.eventId,
+      openPlayTitle: targetEvent?.title || payload.eventTitle,
+      courtId: targetEvent?.courtIds?.[0] || targetEvent?.id || payload.eventId,
+      courtName: `${targetEvent?.title || payload.eventTitle} (Open Play)`,
+      companyId: resolvedCompanyId,
+      ownerCompanyName: resolvedCompanyName,
+      ownerEmail: targetEvent?.createdByEmail || (targetEvent as any)?.ownerEmail || currentUserEmail || '',
+      date: targetEvent?.eventDate || payload.eventDate,
+      slots: [
+        targetEvent?.startTime && targetEvent?.endTime
+          ? `${targetEvent.startTime} - ${targetEvent.endTime}`
+          : 'Open Play Session',
+      ],
+      rentals: [],
+      totalCost: Number(payload.totalAmountPaid ?? payload.registrationFee ?? 0) || 0,
+      playerCount: payload.playerCount || 1,
+      guestCount: payload.guestCount || 0,
+      guests: payload.guests || [],
+      guestNames: payload.guestNames || [],
+      guestEmails: payload.guestEmails || [],
+      userId: resolvedPlayerUid || '',
+      userName: payload.playerName || payload.userName || 'Walk-in Player',
+      userEmail: resolvedPlayerEmail,
+      userPhone: payload.playerPhone || payload.userPhone || '',
+      user: {
+        uid: resolvedPlayerUid || '',
+        name: payload.playerName || payload.userName || 'Walk-in Player',
+        email: resolvedPlayerEmail,
+        phone: payload.playerPhone || payload.userPhone || '',
+      },
+      paymentMethod: payload.paymentMethod || 'cash',
+      paymentStatus: payload.paymentStatus || 'paid',
+      status: payload.status || (payload.paymentStatus === 'paid' ? 'approved' : 'pending'),
+      gcashReferenceNumber: payload.gcashReferenceNumber || 'CASH-WALKIN',
+      isManualBooking: true,
+      adminNotes: payload.adminNotes || '',
+      createdAt: payload.createdAt || new Date().toISOString(),
+    };
+    const cleanBookingPayload = Object.fromEntries(
+      Object.entries(correspondingBooking).filter(([_, v]) => v !== undefined)
     );
 
     try {
       if (isFirebaseConfigured && db) {
         await setDoc(doc(db, 'openplay_registrations', regId), cleanPayload);
+        await setDoc(doc(db, 'bookings', regId), cleanBookingPayload);
       }
       const localStr = localStorage.getItem('picklepoint_openplay_registrations') || sessionStorage.getItem('picklepoint_openplay_registrations');
       const localRegs = localStr ? JSON.parse(localStr) as OpenPlayRegistration[] : [];
@@ -1327,7 +1394,17 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       try { localStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(localRegs)); } catch (e) {}
       try { sessionStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(localRegs)); } catch (e) {}
 
+      try {
+        const localBookingsStr = localStorage.getItem('picklepoint_bookings');
+        const localBookings = localBookingsStr ? JSON.parse(localBookingsStr) : [];
+        if (Array.isArray(localBookings)) {
+          localBookings.unshift(cleanBookingPayload);
+          localStorage.setItem('picklepoint_bookings', JSON.stringify(localBookings));
+        }
+      } catch (e) {}
+
       setOpenPlayRegistrations(prev => [...prev, finalPayload]);
+      setBookings(prev => [cleanBookingPayload as any, ...prev.filter(b => b.id !== regId)]);
     } catch (err: any) {
       console.error('Failed to save manual open play registration:', err);
       throw new Error(err?.message || 'Failed to save manual registration.', { cause: err });
@@ -2926,6 +3003,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       }
 
       // 1c. Also update matching 'openplay_registrations' documents if any exist
+      const updatedRegIds = new Set<string>();
       for (const cid of candidateIds) {
         try {
           const opRef = doc(db, 'openplay_registrations', cid);
@@ -2936,10 +3014,28 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               await deleteDoc(opRef).catch(() => {});
             } else {
               await updateDoc(opRef, updatedFields);
+              updatedRegIds.add(cid);
             }
           }
         } catch (e) {}
       }
+
+      // 1d. Scan 'openplay_registrations' for matching bookingReference / composite signature
+      try {
+        const allRegsSnap = await getDocs(collection(db, 'openplay_registrations'));
+        const regUpdatePromises: Promise<any>[] = [];
+        allRegsSnap.forEach((dSnap) => {
+          if (updatedRegIds.has(dSnap.id)) return;
+          const dData = dSnap.data();
+          if (matchFn(dData, dSnap.id)) {
+            updatedRegIds.add(dSnap.id);
+            regUpdatePromises.push(updateDoc(dSnap.ref, updatedFields).catch(() => {}));
+          }
+        });
+        if (regUpdatePromises.length > 0) {
+          await Promise.all(regUpdatePromises);
+        }
+      } catch (e) {}
     }
 
     // 2. Sync LocalStorage & SessionStorage
@@ -4856,7 +4952,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     setTestEmailLoading(true);
     setTestEmailMessage(null);
     try {
-      const pendingItemsList = bookings
+      const pendingItemsList = effectiveAdminBookings
         .filter(b => b.paymentStatus === 'pending_verification' || b.status === 'pending')
         .map(b => ({
           customerName: b.user?.name || b.userName || 'Customer Player',
@@ -4907,9 +5003,10 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
 
     const intervalId = setInterval(() => {
       if (document.hidden) return;
-      const currentPendingCount = bookings.filter(
+      const scopedPendingList = effectiveAdminBookings.filter(
         b => b.paymentStatus === 'pending_verification' || (b.status === 'pending' && b.paymentMethod)
-      ).length;
+      );
+      const currentPendingCount = scopedPendingList.length;
 
       if (currentPendingCount > 0) {
         // 1. In-App Floating Toast
@@ -4935,8 +5032,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         // 4. Email Reminder (Dispatched to all opted-in Client Admins & Facility Managers)
         if (paymentReminderSettings.emailEnabled) {
           const fallbackRecipient = paymentReminderSettings.emailRecipient?.trim() || myCompany?.clientAdminEmail || user?.email || currentUserEmail;
-          const pendingItemsList = bookings
-            .filter(b => b.paymentStatus === 'pending_verification' || (b.status === 'pending' && b.paymentMethod))
+          const pendingItemsList = scopedPendingList
             .map(b => ({
               customerName: b.user?.name || b.userName || 'Player',
               courtName: b.courtName || 'Court',
@@ -4971,7 +5067,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     }, intervalMs);
 
     return () => clearInterval(intervalId);
-  }, [paymentReminderSettings, bookings, user, currentUserEmail, myCompany]);
+  }, [paymentReminderSettings, bookings, openPlayRegistrations, user, currentUserEmail, myCompany]);
 
   const handleDeleteCheckoutSettings = async (type: 'my' | 'global', accountId?: string) => {
     const isGlobal = type === 'global';
@@ -5073,13 +5169,21 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
 
   // Actions
   const handleUpdateStatus = async (bookingId: string, newStatus: 'approved' | 'cancelled') => {
-    const targetBooking = bookings.find(
-      (b) =>
-        b.id === bookingId ||
-        b.bookingId === bookingId ||
-        b.bookingReference === bookingId ||
-        (b as any).firestoreDocId === bookingId
-    );
+    const targetBooking =
+      effectiveAdminBookings.find(
+        (b) =>
+          b.id === bookingId ||
+          b.bookingId === bookingId ||
+          b.bookingReference === bookingId ||
+          (b as any).firestoreDocId === bookingId
+      ) ||
+      bookings.find(
+        (b) =>
+          b.id === bookingId ||
+          b.bookingId === bookingId ||
+          b.bookingReference === bookingId ||
+          (b as any).firestoreDocId === bookingId
+      );
     if (targetBooking && isPastBookingDate(targetBooking.date)) {
       alert('Past reservations cannot be modified or cancelled.');
       return;

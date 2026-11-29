@@ -14,6 +14,7 @@ interface BookingStatusProps {
 
 interface BookingDetails {
   id?: string;
+  sourceCollection?: 'bookings' | 'openplay_registrations';
   courtId: string;
   courtName: string;
   companyId?: string;
@@ -60,15 +61,23 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
     const upperRef = rawRef.toUpperCase();
     let matchedBooking: BookingDetails | null = null;
 
-    const normalizeFound = (docId: string, data: any): BookingDetails => ({
+    const normalizeFound = (
+      docId: string,
+      data: any,
+      sourceCollection: 'bookings' | 'openplay_registrations' = 'bookings'
+    ): BookingDetails => ({
       ...data,
       id: docId,
-      courtId: data.courtId || data.openPlayEventId || '',
+      sourceCollection,
+      courtId: data.courtId || data.openPlayEventId || data.eventId || '',
       courtName: data.courtName || data.openPlayTitle || data.eventTitle || 'Pickleball Court',
       date: data.date || data.eventDate || '',
       slots: Array.isArray(data.slots) ? data.slots : [],
       rentals: Array.isArray(data.rentals) ? data.rentals : [],
-      totalCost: typeof data.totalCost === 'number' ? data.totalCost : Number(data.totalCost || 0),
+      totalCost:
+        typeof data.totalCost === 'number'
+          ? data.totalCost
+          : Number(data.totalAmountPaid ?? data.registrationFee ?? data.totalCost ?? 0) || 0,
       userName: data.userName || data.playerName || data.user?.name || 'Player',
       userEmail: data.userEmail || data.playerEmail || data.user?.email || '',
       userPhone: data.userPhone || data.playerPhone || data.user?.phone || '',
@@ -124,7 +133,7 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
           }
         }
 
-        // 3. Case-insensitive scan fallback on `bookings`
+        // 3. Case-insensitive scan fallback on `bookings` and `openplay_registrations`
         if (!matchedBooking) {
           try {
             const allSnap = await getDocs(collection(db, 'bookings'));
@@ -134,7 +143,7 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
                 .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
                 .map((v) => v.trim().toUpperCase());
               if (candidates.includes(upperRef)) {
-                matchedBooking = normalizeFound(dSnap.id, data);
+                matchedBooking = normalizeFound(dSnap.id, data, 'bookings');
                 break;
               }
             }
@@ -142,6 +151,24 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
             if (queryErr?.code === 'permission-denied') {
               setSearchError('Access restricted: Please log in to view this booking, or contact support.');
             }
+          }
+        }
+
+        if (!matchedBooking) {
+          try {
+            const allRegsSnap = await getDocs(collection(db, 'openplay_registrations'));
+            for (const dSnap of allRegsSnap.docs) {
+              const data = dSnap.data();
+              const candidates = [dSnap.id, data.id, data.bookingReference, data.bookingId]
+                .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+                .map((v) => v.trim().toUpperCase());
+              if (candidates.includes(upperRef)) {
+                matchedBooking = normalizeFound(dSnap.id, data, 'openplay_registrations');
+                break;
+              }
+            }
+          } catch {
+            // Ignore fallback error
           }
         }
       } catch (err: any) {
@@ -243,31 +270,51 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
         updateData.gcashReferenceNumber = gcashRefInput.trim();
       }
 
+      const targetCollection = booking.sourceCollection || 'bookings';
       if (isFirebaseConfigured && db && bookingDocId) {
-        const docRef = doc(db, 'bookings', bookingDocId);
-        await updateDoc(docRef, updateData);
-      }
+        const docRef = doc(db, targetCollection, bookingDocId);
+        await updateDoc(docRef, updateData).catch(() => {});
 
-      // LocalStorage fallback update
-      try {
-        const bookingsStr = localStorage.getItem('picklepoint_bookings');
-        if (bookingsStr) {
-          const localBookings = JSON.parse(bookingsStr);
-          if (Array.isArray(localBookings)) {
-            const updated = localBookings.map((b: any) => {
-              if (
-                b.id === bookingDocId ||
-                b.bookingReference === booking.bookingReference ||
-                b.bookingId === booking.bookingReference
-              ) {
-                return { ...b, ...updateData };
-              }
-              return b;
-            });
-            localStorage.setItem('picklepoint_bookings', JSON.stringify(updated));
+        // Dual-sync across `bookings` and `openplay_registrations` by bookingReference if applicable
+        const secondaryCollection =
+          targetCollection === 'openplay_registrations' ? 'bookings' : 'openplay_registrations';
+        const refToMatch = (booking.bookingReference || bookingDocId || '').trim();
+        if (refToMatch) {
+          try {
+            const secSnap = await getDocs(
+              query(collection(db, secondaryCollection), where('bookingReference', '==', refToMatch))
+            );
+            await Promise.all(
+              secSnap.docs.map((d) => updateDoc(doc(db!, secondaryCollection, d.id), updateData).catch(() => {}))
+            );
+          } catch {
+            // Ignore secondary collection sync errors
           }
         }
-      } catch (e) {}
+      }
+
+      // LocalStorage fallback update across both collections
+      for (const storageKey of ['picklepoint_bookings', 'picklepoint_openplay_registrations']) {
+        try {
+          const bookingsStr = localStorage.getItem(storageKey);
+          if (bookingsStr) {
+            const localBookings = JSON.parse(bookingsStr);
+            if (Array.isArray(localBookings)) {
+              const updated = localBookings.map((b: any) => {
+                if (
+                  b.id === bookingDocId ||
+                  b.bookingReference === booking.bookingReference ||
+                  b.bookingId === booking.bookingReference
+                ) {
+                  return { ...b, ...updateData };
+                }
+                return b;
+              });
+              localStorage.setItem(storageKey, JSON.stringify(updated));
+            }
+          }
+        } catch (e) {}
+      }
 
       setBooking((prev) => (prev ? { ...prev, ...updateData } : null));
       setUploadSuccessMsg('Payment receipt proof submitted successfully! Your booking is under admin review.');

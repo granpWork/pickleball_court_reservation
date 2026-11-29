@@ -335,33 +335,48 @@ export default function UploadReceiptPage({ setView }: UploadReceiptPageProps) {
 
       if (isFirebaseConfigured && db && bookingDocId) {
         const docRef = doc(db, targetCollection, bookingDocId);
-        await updateDoc(docRef, updateData);
-      }
+        await updateDoc(docRef, updateData).catch(() => {});
 
-      // LocalStorage update for matched collection
-      const storageKey =
-        targetCollection === 'openplay_registrations'
-          ? 'picklepoint_openplay_registrations'
-          : 'picklepoint_bookings';
-      try {
-        const storedStr = localStorage.getItem(storageKey);
-        if (storedStr) {
-          const items = JSON.parse(storedStr);
-          if (Array.isArray(items)) {
-            const updated = items.map((b: any) => {
-              if (
-                b.id === bookingDocId ||
-                b.bookingReference === booking.bookingReference ||
-                b.bookingId === booking.bookingReference
-              ) {
-                return { ...b, ...updateData };
-              }
-              return b;
-            });
-            localStorage.setItem(storageKey, JSON.stringify(updated));
+        // Dual-sync across `bookings` and `openplay_registrations` by bookingReference if applicable
+        const secondaryCollection =
+          targetCollection === 'openplay_registrations' ? 'bookings' : 'openplay_registrations';
+        const refToMatch = (booking.bookingReference || bookingDocId || '').trim();
+        if (refToMatch) {
+          try {
+            const secSnap = await getDocs(
+              query(collection(db, secondaryCollection), where('bookingReference', '==', refToMatch))
+            );
+            await Promise.all(
+              secSnap.docs.map((d) => updateDoc(doc(db!, secondaryCollection, d.id), updateData).catch(() => {}))
+            );
+          } catch {
+            // Ignore secondary collection sync errors
           }
         }
-      } catch (e) {}
+      }
+
+      // LocalStorage update for both collections
+      for (const storageKey of ['picklepoint_bookings', 'picklepoint_openplay_registrations']) {
+        try {
+          const storedStr = localStorage.getItem(storageKey);
+          if (storedStr) {
+            const items = JSON.parse(storedStr);
+            if (Array.isArray(items)) {
+              const updated = items.map((b: any) => {
+                if (
+                  b.id === bookingDocId ||
+                  b.bookingReference === booking.bookingReference ||
+                  b.bookingId === booking.bookingReference
+                ) {
+                  return { ...b, ...updateData };
+                }
+                return b;
+              });
+              localStorage.setItem(storageKey, JSON.stringify(updated));
+            }
+          }
+        } catch (e) {}
+      }
 
       setBooking((prev) => (prev ? { ...prev, ...updateData } : null));
       setUploadSuccessMsg('Payment receipt proof submitted successfully! Your booking is under admin review.');
@@ -497,7 +512,9 @@ export default function UploadReceiptPage({ setView }: UploadReceiptPageProps) {
         )}
 
         {!loading && booking && (() => {
-          const isApproved = booking.status === 'approved' || booking.status === 'confirmed' || booking.paymentStatus === 'paid';
+          const isCancelled = booking.status === 'cancelled' || booking.status === 'failed' || booking.paymentStatus === 'failed';
+          const isPending = !isCancelled && (booking.status === 'pending' || booking.paymentStatus === 'pending_verification' || booking.paymentStatus === 'pending');
+          const isApproved = !isPending && !isCancelled && (booking.status === 'approved' || booking.status === 'confirmed' || booking.paymentStatus === 'paid');
           const displaySlots = booking.slots && booking.slots.length > 0 ? booking.slots : ['Assigned Session Slot'];
 
           return (

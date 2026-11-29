@@ -168,7 +168,12 @@ export const AdminOpenPlayEventDetails: React.FC<AdminOpenPlayEventDetailsProps>
       timeSlot: `${event.startTime} - ${event.endTime}`,
       playerCount: '1 spot',
       totalCost: event.registrationFee || 0,
-      paymentStatus: att.paymentStatus === 'paid' ? 'Paid' : 'Confirmed',
+      paymentStatus:
+        att.paymentStatus === 'pending_verification' || att.status === 'pending'
+          ? 'Pending Verification'
+          : att.paymentStatus === 'paid'
+            ? 'Paid'
+            : 'Confirmed',
       venueAddress: event.location,
       voucherLink: att.referenceNumber
         ? `https://bookpicklecourt.com/?view=lookup&ref=${encodeURIComponent(att.referenceNumber)}`

@@ -313,24 +313,35 @@ export const AdminManualOpenPlayBookingModal: React.FC<AdminManualOpenPlayBookin
 
       const cleanDuprId = playerDuprId.trim();
       const cleanDuprRating = playerDuprRating.trim();
+      const cleanEmail = playerEmail.trim();
+      const matchedAccount =
+        selectedUser ||
+        (cleanEmail
+          ? users.find((u) => (u.email || '').trim().toLowerCase() === cleanEmail.toLowerCase()) || null
+          : null);
+      const resolvedUid = matchedAccount?.uid || undefined;
+      const bookingReference = `OP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
 
       const payload = {
+        bookingReference,
         eventId: event.id,
         eventTitle: event.title,
         eventDate: event.eventDate,
+        companyId: event.companyId || '',
+        companyName: event.companyName || '',
         registrationFee: feePerPlayer,
         playerName: playerName.trim(),
         userName: playerName.trim(),
-        playerEmail: playerEmail.trim() || `manual_${Date.now()}@picklepoint.local`,
-        userEmail: playerEmail.trim() || `manual_${Date.now()}@picklepoint.local`,
+        playerEmail: cleanEmail || `manual_${Date.now()}@picklepoint.local`,
+        userEmail: cleanEmail || `manual_${Date.now()}@picklepoint.local`,
         playerPhone: playerPhone.trim(),
         userPhone: playerPhone.trim(),
-        playerUid: selectedUser?.uid || undefined,
-        userId: selectedUser?.uid || undefined,
-        duprId: cleanDuprId || undefined,
-        adminDuprId: cleanDuprId || undefined,
-        duprRating: cleanDuprRating || undefined,
-        adminDuprRating: cleanDuprRating || undefined,
+        playerUid: resolvedUid,
+        userId: resolvedUid,
+        duprId: cleanDuprId || matchedAccount?.duprId || undefined,
+        adminDuprId: cleanDuprId || matchedAccount?.duprId || undefined,
+        duprRating: cleanDuprRating || matchedAccount?.duprRating || undefined,
+        adminDuprRating: cleanDuprRating || matchedAccount?.duprRating || undefined,
         playerCount: totalHeadcount,
         guestCount: guests.length,
         guests: guests,

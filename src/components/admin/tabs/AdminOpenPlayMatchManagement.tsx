@@ -1729,7 +1729,13 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
     }
 
     const eventRegs = combinedRegs.filter(
-      (r) => r.eventId === event.id && r.status !== 'cancelled' && r.status !== 'waitlisted'
+      (r) =>
+        r.eventId === event.id &&
+        r.status !== 'cancelled' &&
+        r.status !== 'waitlisted' &&
+        r.status !== 'pending' &&
+        r.paymentStatus !== 'pending_verification' &&
+        (r.paymentStatus as string) !== 'pending'
     );
 
     const initialPool: OpenPlayMatchRosterItem[] = [];

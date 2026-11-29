@@ -53,8 +53,13 @@ export const PlayerOverviewTab: React.FC<PlayerOverviewTabProps> = ({
   const duprId = user?.duprId || '';
 
   const activeBookings = bookings.filter(
-    (b) => b.status !== 'cancelled' && b.paymentStatus !== 'refunded'
+    (b) => b.status !== 'cancelled' && b.status !== 'failed' && b.paymentStatus !== 'refunded' && b.paymentStatus !== 'failed'
   );
+
+  const verifiedBookings = activeBookings.filter(
+    (b) => b.status !== 'pending' && b.paymentStatus !== 'pending_verification' && b.paymentStatus !== 'pending'
+  );
+  const pendingBookingsCount = activeBookings.length - verifiedBookings.length;
 
   const activeOpenPlays = openPlayRegs.filter(
     (r) => r.status !== 'cancelled'
@@ -67,6 +72,11 @@ export const PlayerOverviewTab: React.FC<PlayerOverviewTabProps> = ({
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const nextBooking = upcomingBookings[0];
+  const isNextBookingPending =
+    nextBooking &&
+    (nextBooking.status === 'pending' ||
+      nextBooking.paymentStatus === 'pending_verification' ||
+      nextBooking.paymentStatus === 'pending');
 
   return (
     <div className="space-y-6 text-left animate-fade-in">
@@ -190,10 +200,14 @@ export const PlayerOverviewTab: React.FC<PlayerOverviewTabProps> = ({
             </div>
           </div>
           <div className="text-3xl font-black text-emerald-400 font-mono">
-            {activeBookings.length}
+            {verifiedBookings.length}
           </div>
           <div className="text-[11px] text-slate-400 flex items-center gap-1">
-            <span>Ready for venue check-in</span>
+            <span>
+              {pendingBookingsCount > 0
+                ? `${pendingBookingsCount} pending payment review`
+                : 'Ready for venue check-in'}
+            </span>
             <ArrowRight className="w-3 h-3 text-emerald-400 ml-auto group-hover:translate-x-1 transition-transform" />
           </div>
         </div>
@@ -220,9 +234,15 @@ export const PlayerOverviewTab: React.FC<PlayerOverviewTabProps> = ({
             <div className="glass-panel border border-brand-lime/30 bg-slate-900/80 rounded-3xl p-6 shadow-xl relative overflow-hidden">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4 mb-4">
                 <div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-brand-lime/20 border border-brand-lime/40 text-brand-lime text-[10px] font-black uppercase tracking-wider">
-                    Upcoming Match
-                  </span>
+                  {isNextBookingPending ? (
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-black uppercase tracking-wider">
+                      ⏳ Pending Payment Verification
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full bg-brand-lime/20 border border-brand-lime/40 text-brand-lime text-[10px] font-black uppercase tracking-wider">
+                      Upcoming Match
+                    </span>
+                  )}
                   <h4 className="text-lg font-black text-white mt-1">
                     {nextBooking.courtName}
                   </h4>
@@ -238,17 +258,30 @@ export const PlayerOverviewTab: React.FC<PlayerOverviewTabProps> = ({
 
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="text-xs text-slate-400 space-y-1">
-                  <div>Booking ID: <span className="font-mono text-slate-200">{nextBooking.bookingId || nextBooking.id}</span></div>
-                  <div>Total Fee Paid: <span className="font-mono text-brand-lime font-bold">₱{nextBooking.totalCost}</span></div>
+                  <div>Booking ID: <span className="font-mono text-slate-200">{(nextBooking as any).bookingReference || nextBooking.bookingId || nextBooking.id}</span></div>
+                  <div>
+                    {isNextBookingPending ? 'Total Fee Submitted: ' : 'Total Fee Paid: '}
+                    <span className="font-mono text-brand-lime font-bold">₱{nextBooking.totalCost}</span>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('passes')}
-                  className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-extrabold text-xs hover:bg-emerald-500/30 transition-all cursor-pointer flex items-center gap-2"
-                >
-                  <QrCode className="w-4 h-4" /> View QR Access Pass
-                </button>
+                {isNextBookingPending ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('bookings')}
+                    className="px-4 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-extrabold text-xs hover:bg-amber-500/25 transition-all cursor-pointer flex items-center gap-2"
+                  >
+                    <Clock className="w-4 h-4" /> View Booking Status
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('passes')}
+                    className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-extrabold text-xs hover:bg-emerald-500/30 transition-all cursor-pointer flex items-center gap-2"
+                  >
+                    <QrCode className="w-4 h-4" /> View QR Access Pass
+                  </button>
+                )}
               </div>
             </div>
           ) : (
