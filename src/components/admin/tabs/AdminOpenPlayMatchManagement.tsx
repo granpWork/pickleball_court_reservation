@@ -3977,10 +3977,11 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch">
+                <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 items-stretch">
                   {liveMatches.map((m) => (
                     <MatchMatrixCard
                       key={`spotlight-${m.id}`}
+                      orientation="horizontal"
                       match={m}
                       assignedCourts={assignedCourts}
                       roundTitle={getRoundTitle(m.round)}

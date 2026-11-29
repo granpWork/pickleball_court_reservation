@@ -28,6 +28,7 @@ interface MatchMatrixCardProps {
   onDeleteMatch: (match: OpenPlayMatch) => void;
   lockedPartners?: Record<string, string>;
   isReadOnly?: boolean;
+  orientation?: 'auto' | 'horizontal';
   isDraggable?: boolean;
   isDragging?: boolean;
   isDragOver?: boolean;
@@ -54,6 +55,7 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
   onDeleteMatch,
   lockedPartners,
   isReadOnly = false,
+  orientation = 'auto',
   isDraggable = false,
   isDragging = false,
   isDragOver = false,
@@ -64,6 +66,8 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
   onDrop,
   onDragEnd,
 }) => {
+  const isHorizontal = orientation === 'horizontal';
+
   const isRedLocked =
     m.teamRed.players.length === 2 &&
     Boolean(
@@ -180,7 +184,13 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
       </div>
 
       {/* Card Body: Stacks vertically inside multi-column cards, switches to side-by-side only when card container >= 576px (@xl) */}
-      <div className="grid grid-cols-1 @xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-2.5 min-w-0">
+      <div
+        className={`grid grid-cols-1 items-stretch gap-2.5 min-w-0 ${
+          isHorizontal
+            ? 'sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+            : '@xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]'
+        }`}
+      >
         {/* Team Red */}
         <div
           className={`min-w-0 flex flex-col justify-between p-3 rounded-2xl border transition-all ${
@@ -317,10 +327,10 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
         </div>
 
         {/* VS Divider Badge & Live/Final Score Display */}
-        <div className="flex @xl:flex-col items-center justify-center gap-2 py-0.5 shrink-0">
-          <div className={`h-px flex-1 @xl:w-px @xl:h-6 ${m.status === 'in_progress' ? 'bg-blue-500/50' : 'bg-slate-800/80'}`} />
+        <div className={`flex ${isHorizontal ? 'sm:flex-col' : '@xl:flex-col'} items-center justify-center gap-2 py-0.5 shrink-0`}>
+          <div className={`h-px flex-1 ${isHorizontal ? 'sm:w-px sm:h-6' : '@xl:w-px @xl:h-6'} ${m.status === 'in_progress' ? 'bg-blue-500/50' : 'bg-slate-800/80'}`} />
           {m.status === 'in_progress' ? (
-            <div className="flex items-center @xl:flex-col gap-1.5 shrink-0">
+            <div className={`flex items-center ${isHorizontal ? 'sm:flex-col' : '@xl:flex-col'} gap-1.5 shrink-0`}>
               <span className="px-2.5 py-0.5 rounded-full bg-blue-500 text-slate-950 text-[10px] font-mono font-black uppercase tracking-wider shadow-sm animate-pulse">
                 LIVE
               </span>
@@ -338,7 +348,7 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
               {m.teamRed.score} - {m.teamBlue.score}
             </span>
           )}
-          <div className={`h-px flex-1 @xl:w-px @xl:h-6 ${m.status === 'in_progress' ? 'bg-blue-500/50' : 'bg-slate-800/80'}`} />
+          <div className={`h-px flex-1 ${isHorizontal ? 'sm:w-px sm:h-6' : '@xl:w-px @xl:h-6'} ${m.status === 'in_progress' ? 'bg-blue-500/50' : 'bg-slate-800/80'}`} />
         </div>
 
         {/* Team Blue */}
