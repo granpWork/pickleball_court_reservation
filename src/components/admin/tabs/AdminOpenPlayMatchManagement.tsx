@@ -3977,7 +3977,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4 items-stretch">
+                <div className="grid grid-cols-1 gap-4 items-stretch">
                   {liveMatches.map((m) => (
                     <MatchMatrixCard
                       key={`spotlight-${m.id}`}
