@@ -127,8 +127,8 @@ export default function OpenPlayPage({ onSelectEvent, setView }: OpenPlayPagePro
                   guestNames: b.guestNames || [],
                   guestEmails: b.guestEmails || [],
                   gcashReferenceNumber: b.gcashReferenceNumber,
-                  paymentStatus: b.paymentStatus || 'paid',
-                  status: b.status || 'approved',
+                  paymentStatus: b.paymentStatus || (b.status === 'approved' ? 'paid' : 'pending_verification'),
+                  status: b.status || (b.paymentStatus === 'paid' ? 'approved' : 'pending'),
                   createdAt: b.createdAt || new Date().toISOString(),
                 });
               }
@@ -517,11 +517,11 @@ export default function OpenPlayPage({ onSelectEvent, setView }: OpenPlayPagePro
               const eventRegCount = registrations
                 .filter((r) => r.eventId === event.id && r.status !== 'cancelled' && r.status !== 'waitlisted' && r.paymentStatus !== 'waitlisted')
                 .reduce((sum, r) => sum + (r.playerCount || 1), 0);
-              const approvedCount = registrations
-                .filter((r) => r.eventId === event.id && (r.status === 'approved' || r.paymentStatus === 'paid'))
-                .reduce((sum, r) => sum + (r.playerCount || 1), 0);
               const pendingCount = registrations
-                .filter((r) => r.eventId === event.id && (r.status === 'pending' || r.paymentStatus === 'pending_verification'))
+                .filter((r) => r.eventId === event.id && r.status !== 'cancelled' && (r.status === 'pending' || r.paymentStatus === 'pending_verification'))
+                .reduce((sum, r) => sum + (r.playerCount || 1), 0);
+              const approvedCount = registrations
+                .filter((r) => r.eventId === event.id && r.status !== 'cancelled' && r.status !== 'pending' && r.paymentStatus !== 'pending_verification' && (r.status === 'approved' || r.paymentStatus === 'paid'))
                 .reduce((sum, r) => sum + (r.playerCount || 1), 0);
               const availableSlots = Math.max(0, event.maxParticipants - eventRegCount);
               const isFull = availableSlots <= 0;
@@ -541,9 +541,8 @@ export default function OpenPlayPage({ onSelectEvent, setView }: OpenPlayPagePro
                 }
               })();
 
-              const isUserJoining = Boolean(
-                userSession &&
-                  registrations.some(
+              const matchedUserReg = userSession
+                ? registrations.find(
                     (r) =>
                       r.eventId === event.id &&
                       r.status !== 'cancelled' &&
@@ -552,6 +551,13 @@ export default function OpenPlayPage({ onSelectEvent, setView }: OpenPlayPagePro
                       ((r.playerEmail || '').toLowerCase() === (userSession.email || '').toLowerCase() ||
                         (userSession.uid && (r.playerUid === userSession.uid || (r as any).userId === userSession.uid)))
                   )
+                : undefined;
+
+              const isUserPendingVerification = Boolean(
+                matchedUserReg && (matchedUserReg.status === 'pending' || matchedUserReg.paymentStatus === 'pending_verification')
+              );
+              const isUserJoining = Boolean(
+                matchedUserReg && !isUserPendingVerification && (matchedUserReg.status === 'approved' || matchedUserReg.paymentStatus === 'paid')
               );
 
               return (
@@ -621,6 +627,12 @@ export default function OpenPlayPage({ onSelectEvent, setView }: OpenPlayPagePro
                           <div className="px-3 py-1 rounded-full bg-emerald-500/95 backdrop-blur-md border border-emerald-400/60 text-dark-bg text-[10px] font-black uppercase tracking-wider shadow-lg flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3 text-dark-bg" />
                             <span>JOINING</span>
+                          </div>
+                        )}
+                        {isUserPendingVerification && (
+                          <div className="px-3 py-1 rounded-full bg-amber-400/95 backdrop-blur-md border border-amber-300/60 text-dark-bg text-[10px] font-black uppercase tracking-wider shadow-lg flex items-center gap-1">
+                            <Clock className="w-3 h-3 text-dark-bg" />
+                            <span>PENDING VERIFICATION</span>
                           </div>
                         )}
 

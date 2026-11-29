@@ -463,41 +463,60 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
 
                 {/* Status Badges */}
                 <div className="text-center sm:text-right">
-                  {/* Pending Review */}
-                  {(booking.status === 'pending' || booking.paymentStatus === 'pending_verification') && (
-                    <div className="space-y-1.5 flex flex-col items-center sm:items-end">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-yellow-500/10 border border-yellow-500/20 text-yellow-400">
-                        <AlertTriangle className="w-3.5 h-3.5" /> Pending Verification
-                      </span>
-                      <span className="text-[10px] text-slate-400 block max-w-[200px] leading-relaxed">
-                        GCash receipt is currently under administrator review.
-                      </span>
-                    </div>
-                  )}
+                  {(() => {
+                    const isCancelled =
+                      booking.status === 'cancelled' ||
+                      booking.status === 'failed' ||
+                      booking.paymentStatus === 'failed';
+                    const isPending =
+                      !isCancelled &&
+                      (booking.status === 'pending' ||
+                        booking.paymentStatus === 'pending_verification' ||
+                        booking.paymentStatus === 'pending');
+                    const isApproved =
+                      !isCancelled &&
+                      !isPending &&
+                      (booking.status === 'confirmed' ||
+                        booking.status === 'approved' ||
+                        booking.paymentStatus === 'paid');
 
-                  {/* Confirmed / Approved */}
-                  {(booking.status === 'confirmed' || booking.status === 'approved' || booking.paymentStatus === 'paid') && (
-                    <div className="space-y-1.5 flex flex-col items-center sm:items-end">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-brand-emerald/10 border border-brand-emerald/25 text-brand-emerald">
-                        <CheckCircle className="w-3.5 h-3.5" /> Confirmed & Paid
-                      </span>
-                      <span className="text-[10px] text-slate-400 block max-w-[200px] leading-relaxed">
-                        Validation complete! Access voucher is fully active.
-                      </span>
-                    </div>
-                  )}
+                    if (isCancelled) {
+                      return (
+                        <div className="space-y-1.5 flex flex-col items-center sm:items-end">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-500/10 border border-red-500/20 text-red-400">
+                            <ShieldAlert className="w-3.5 h-3.5" /> Cancelled / Failed
+                          </span>
+                          <span className="text-[10px] text-slate-400 block max-w-[200px] leading-relaxed">
+                            Receipt validation failed or booking has been cancelled.
+                          </span>
+                        </div>
+                      );
+                    }
 
-                  {/* Cancelled / Failed */}
-                  {(booking.status === 'cancelled' || booking.status === 'failed' || booking.paymentStatus === 'failed') && (
-                    <div className="space-y-1.5 flex flex-col items-center sm:items-end">
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-red-500/10 border border-red-500/20 text-red-400">
-                        <ShieldAlert className="w-3.5 h-3.5" /> Cancelled / Failed
-                      </span>
-                      <span className="text-[10px] text-slate-400 block max-w-[200px] leading-relaxed">
-                        Receipt validation failed or booking has been cancelled.
-                      </span>
-                    </div>
-                  )}
+                    if (isApproved) {
+                      return (
+                        <div className="space-y-1.5 flex flex-col items-center sm:items-end">
+                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-brand-emerald/10 border border-brand-emerald/25 text-brand-emerald">
+                            <CheckCircle className="w-3.5 h-3.5" /> Confirmed & Paid
+                          </span>
+                          <span className="text-[10px] text-slate-400 block max-w-[200px] leading-relaxed">
+                            Validation complete! Access voucher is fully active.
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-1.5 flex flex-col items-center sm:items-end">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-yellow-500/10 border border-yellow-500/20 text-yellow-400">
+                          <AlertTriangle className="w-3.5 h-3.5" /> Pending Verification
+                        </span>
+                        <span className="text-[10px] text-slate-400 block max-w-[200px] leading-relaxed">
+                          GCash receipt is currently under administrator review.
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -586,10 +605,12 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
               <div className="bg-[#0e1424] border border-slate-800 rounded-3xl overflow-hidden relative shadow-2xl">
                 {/* Status Bar */}
                 <div className={`h-2 bg-gradient-to-r ${
-                  booking.status === 'confirmed' || booking.status === 'approved' || booking.paymentStatus === 'paid'
-                    ? 'from-blue-600 to-brand-lime' 
-                    : booking.status === 'cancelled' || booking.status === 'failed' || booking.paymentStatus === 'failed'
+                  booking.status === 'cancelled' || booking.status === 'failed' || booking.paymentStatus === 'failed'
                     ? 'from-red-600 to-red-950'
+                    : booking.status === 'pending' || booking.paymentStatus === 'pending_verification' || booking.paymentStatus === 'pending'
+                    ? 'from-yellow-600 to-yellow-400'
+                    : booking.status === 'confirmed' || booking.status === 'approved' || booking.paymentStatus === 'paid'
+                    ? 'from-blue-600 to-brand-lime'
                     : 'from-yellow-600 to-yellow-400'
                 }`}></div>
 
@@ -620,7 +641,9 @@ export default function BookingStatus({ setView }: BookingStatusProps) {
 
                   {/* Visual Barcode section */}
                   <div className="flex flex-col items-center justify-center pt-3 border-t border-slate-900/60 text-center space-y-3">
-                    {(booking.status === 'confirmed' || booking.status === 'approved' || booking.paymentStatus === 'paid') ? (
+                    {!(booking.status === 'pending' || booking.paymentStatus === 'pending_verification' || booking.paymentStatus === 'pending') &&
+                     !(booking.status === 'cancelled' || booking.status === 'failed' || booking.paymentStatus === 'failed') &&
+                     (booking.status === 'confirmed' || booking.status === 'approved' || booking.paymentStatus === 'paid') ? (
                       /* Active voucher barcode */
                       <>
                         <div className="bg-white p-3 rounded-2xl inline-block shadow-inner select-none">

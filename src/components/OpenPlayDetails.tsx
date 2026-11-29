@@ -348,8 +348,8 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
             guestNames: b.guestNames || [],
             guestEmails: b.guestEmails || [],
             gcashReferenceNumber: b.gcashReferenceNumber,
-            paymentStatus: b.paymentStatus || 'paid',
-            status: b.status || 'approved',
+            paymentStatus: b.paymentStatus || (b.status === 'approved' ? 'paid' : 'pending_verification'),
+            status: b.status || (b.paymentStatus === 'paid' ? 'approved' : 'pending'),
             createdAt: b.createdAt || new Date().toISOString(),
             isAddGuestOnly: b.isAddGuestOnly === true,
             primaryPlayerName: b.primaryPlayerName || b.userName || b.user?.name,
@@ -1399,12 +1399,12 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
     );
   }, [user, registrations]);
 
-  const isVerifiedJoining = Boolean(
-    userRegistration && (userRegistration.status === 'approved' || userRegistration.paymentStatus === 'paid')
-  );
-
   const isPendingJoining = Boolean(
     userRegistration && (userRegistration.status === 'pending' || userRegistration.paymentStatus === 'pending_verification')
+  );
+
+  const isVerifiedJoining = Boolean(
+    userRegistration && !isPendingJoining && (userRegistration.status === 'approved' || userRegistration.paymentStatus === 'paid')
   );
 
   const activeRegistrationsCount = useMemo(() => activeRegistrations.reduce((acc, r) => acc + (r.playerCount || 1), 0), [activeRegistrations]);
@@ -2504,7 +2504,8 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
 
             const allAttendees: ParticipantCard[] = [];
             activeRegistrations.forEach((reg) => {
-              const isApproved = reg.status === 'approved' || reg.paymentStatus === 'paid';
+              const isPendingReg = reg.status === 'pending' || reg.paymentStatus === 'pending_verification';
+              const isApproved = !isPendingReg && (reg.status === 'approved' || reg.paymentStatus === 'paid');
               const primaryName = reg.playerName || 'Player';
               const primaryPhoto =
                 (reg as any).photoUrl ||

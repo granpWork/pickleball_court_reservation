@@ -8,6 +8,7 @@ import {
   Clock,
   XCircle,
   CheckCircle2,
+  Hourglass,
 } from 'lucide-react';
 import type { Booking } from '../../Profile';
 
@@ -129,7 +130,8 @@ export const PlayerBookingsTab: React.FC<PlayerBookingsTabProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-xs">
                 {filteredBookings.map((b) => {
-                  const isCancelled = b.status === 'cancelled' || b.paymentStatus === 'refunded';
+                  const isCancelled = b.status === 'cancelled' || b.paymentStatus === 'refunded' || b.paymentStatus === 'failed';
+                  const isPending = !isCancelled && (b.status === 'pending' || b.paymentStatus === 'pending_verification' || b.paymentStatus === 'pending');
                   const isPast = b.date < todayStr;
                   const isUpcoming = b.date >= todayStr && !isCancelled;
                   const refCode = b.bookingReference || b.bookingId || b.id.slice(0, 8);
@@ -181,8 +183,14 @@ export const PlayerBookingsTab: React.FC<PlayerBookingsTabProps> = ({
                           <span className="text-sm font-mono font-black text-brand-lime block">
                             ₱{b.totalCost}
                           </span>
-                          <span className="text-[10px] text-slate-400 uppercase tracking-wider block font-bold">
-                            {b.paymentStatus === 'paid' ? 'Paid Online' : b.paymentStatus || 'Verified'}
+                          <span className={`text-[10px] uppercase tracking-wider block font-bold ${
+                            isPending ? 'text-amber-400' : isCancelled ? 'text-rose-400' : 'text-slate-400'
+                          }`}>
+                            {isPending
+                              ? 'Pending Review'
+                              : b.paymentStatus === 'paid' || b.status === 'approved'
+                              ? 'Paid & Verified'
+                              : b.paymentStatus || 'Pending Review'}
                           </span>
                         </div>
                       </td>
@@ -192,6 +200,10 @@ export const PlayerBookingsTab: React.FC<PlayerBookingsTabProps> = ({
                         {isCancelled ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/30 text-rose-400 text-[10px] font-black uppercase tracking-wider">
                             <XCircle className="w-3 h-3" /> Cancelled
+                          </span>
+                        ) : isPending ? (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-black uppercase tracking-wider">
+                            <Hourglass className="w-3 h-3" /> Pending Verification
                           </span>
                         ) : isPast ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 text-[10px] font-black uppercase tracking-wider">
@@ -211,10 +223,15 @@ export const PlayerBookingsTab: React.FC<PlayerBookingsTabProps> = ({
                             <button
                               type="button"
                               onClick={() => onOpenQrPass(b)}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 font-extrabold text-xs transition-all cursor-pointer inline-flex items-center gap-1.5"
+                              className={`px-3 py-1.5 rounded-xl font-extrabold text-xs transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                                isPending
+                                  ? 'bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25'
+                                  : 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                              }`}
+                              title={isPending ? 'Pass activates once payment is verified by venue admin' : 'View QR Match Pass'}
                             >
-                              <QrCode className="w-3.5 h-3.5" />
-                              <span>Pass</span>
+                              {isPending ? <Hourglass className="w-3.5 h-3.5" /> : <QrCode className="w-3.5 h-3.5" />}
+                              <span>{isPending ? 'Pending Pass' : 'Pass'}</span>
                             </button>
 
                             <button

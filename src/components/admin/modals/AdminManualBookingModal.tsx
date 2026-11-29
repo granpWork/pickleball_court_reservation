@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { X, Calendar, Clock, User, Phone, Mail, DollarSign, Check, AlertCircle, CreditCard, FileText, ChevronDown, Building2, Wrench, Trophy, Crown, Tag, ArrowLeft, ArrowRight } from 'lucide-react';
+import { X, Calendar, Clock, User, Phone, Mail, DollarSign, Check, AlertCircle, CreditCard, FileText, ChevronDown, Building2, Wrench, Trophy, Crown, Tag, ArrowLeft, ArrowRight, Search, UserCheck } from 'lucide-react';
 import {
   type Court,
   type Booking,
   type BookingCategory,
   type Company,
+  type UserAccount,
   type DailyOperatingHoursMap,
   BOOKING_CATEGORIES,
   DEFAULT_OPERATING_HOURS,
@@ -23,6 +24,7 @@ interface AdminManualBookingModalProps {
   openPlayEvents?: OpenPlayEvent[];
   myCompany?: Company | null;
   companies?: Company[];
+  users?: UserAccount[];
   onSaveBooking: (booking: Partial<Booking>) => Promise<void> | void;
   isSubmitting?: boolean;
   isEmbedded?: boolean;
@@ -39,6 +41,7 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
   openPlayEvents = [],
   myCompany = null,
   companies = [],
+  users = [],
   onSaveBooking,
   isSubmitting = false,
   isEmbedded = false,
@@ -62,6 +65,9 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
   const [customerName, setCustomerName] = useState<string>('');
   const [customerEmail, setCustomerEmail] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
+  const [selectedPlayerUid, setSelectedPlayerUid] = useState<string>('');
+  const [playerSearchQuery, setPlayerSearchQuery] = useState<string>('');
+  const [isPlayerDropdownOpen, setIsPlayerDropdownOpen] = useState<boolean>(false);
   const [paymentMethod, setPaymentMethod] = useState<string>('cash');
   const [paymentStatus, setPaymentStatus] = useState<'approved' | 'pending'>('pending');
   const [customTotalCost, setCustomTotalCost] = useState<string>('');
@@ -187,13 +193,18 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
         if (Array.isArray(b.slots)) {
           const bStatusStr = String(b.status || '');
           const bPaymentStatusStr = String((b as any).paymentStatus || '');
+          const isPending =
+            bStatusStr === 'pending' ||
+            bPaymentStatusStr === 'pending_verification' ||
+            bPaymentStatusStr === 'pending';
           const isApproved =
-            bStatusStr === 'approved' ||
-            bStatusStr === 'confirmed' ||
-            bStatusStr === 'completed' ||
-            bStatusStr === 'active' ||
-            bPaymentStatusStr === 'paid' ||
-            bPaymentStatusStr === 'approved';
+            !isPending &&
+            (bStatusStr === 'approved' ||
+              bStatusStr === 'confirmed' ||
+              bStatusStr === 'completed' ||
+              bStatusStr === 'active' ||
+              bPaymentStatusStr === 'paid' ||
+              bPaymentStatusStr === 'approved');
 
           if (isApproved) {
             b.slots.forEach((s) => approved.add(s));
@@ -336,6 +347,30 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
     setSelectedSlots([]);
   };
 
+  const filteredPlayerUsers = useMemo(() => {
+    const safeUsers = Array.isArray(users) ? users : [];
+    const q = playerSearchQuery.trim().toLowerCase();
+    if (!q) return safeUsers.slice(0, 12);
+    return safeUsers
+      .filter((u) => {
+        const uName = (u.name || '').toLowerCase();
+        const uEmail = (u.email || '').toLowerCase();
+        const uPhone = (u.phone || '').toLowerCase();
+        const uDupr = (u.duprId || '').toLowerCase();
+        return uName.includes(q) || uEmail.includes(q) || uPhone.includes(q) || uDupr.includes(q);
+      })
+      .slice(0, 12);
+  }, [users, playerSearchQuery]);
+
+  const handleSelectExistingPlayer = (u: UserAccount) => {
+    setSelectedPlayerUid(u.uid || (u as any).id || '');
+    setCustomerName(u.name || '');
+    setCustomerEmail(u.email || '');
+    setCustomerPhone(u.phone || '');
+    setPlayerSearchQuery(u.name ? `${u.name} (${u.email})` : u.email || '');
+    setIsPlayerDropdownOpen(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -381,7 +416,16 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
       : 'walkin@bookpicklecourt.com';
 
     const finalName = customerName.trim() || defaultNameFallback;
-    const finalEmail = customerEmail.trim() || defaultEmailFallback;
+
+    const matchedUserByEmailOrName = (Array.isArray(users) ? users : []).find(
+      (u) =>
+        (selectedPlayerUid && (u.uid === selectedPlayerUid || (u as any).id === selectedPlayerUid)) ||
+        (customerEmail.trim() && u.email?.toLowerCase() === customerEmail.trim().toLowerCase()) ||
+        (!customerEmail.trim() && customerName.trim() && u.name?.trim().toLowerCase() === customerName.trim().toLowerCase())
+    );
+    const resolvedPlayerUid = selectedPlayerUid || matchedUserByEmailOrName?.uid || (matchedUserByEmailOrName as any)?.id || '';
+    const finalEmail = customerEmail.trim() || matchedUserByEmailOrName?.email || defaultEmailFallback;
+    const resolvedPhone = customerPhone.trim() || matchedUserByEmailOrName?.phone || undefined;
 
     const finalCost = customTotalCost !== '' ? parseFloat(customTotalCost) : calculatedTotal;
     if (isNaN(finalCost) || finalCost < 0) {
@@ -416,14 +460,16 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
       status: paymentStatus,
       paymentMethod: paymentMethod,
       paymentStatus: paymentStatus === 'approved' ? 'paid' : 'pending_verification',
+      ...(resolvedPlayerUid ? { userId: resolvedPlayerUid } : {}),
       user: {
+        ...(resolvedPlayerUid ? { uid: resolvedPlayerUid } : {}),
         name: finalName,
         email: finalEmail,
-        phone: customerPhone.trim() || undefined,
+        phone: resolvedPhone,
       },
       userName: finalName,
       userEmail: finalEmail,
-      userPhone: customerPhone.trim() || undefined,
+      userPhone: resolvedPhone,
       createdAt: new Date().toISOString(),
       bookingReference: finalBookingRef,
       ...(customRefCandidate ? { adminNotes: customRefCandidate, notes: customRefCandidate } as any : {}),
@@ -437,6 +483,9 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
       setCustomerName('');
       setCustomerEmail('');
       setCustomerPhone('');
+      setSelectedPlayerUid('');
+      setPlayerSearchQuery('');
+      setIsPlayerDropdownOpen(false);
       setCustomTotalCost('');
       setInternalNotes('');
       setCurrentStep(1);
@@ -1117,10 +1166,82 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
 
           {/* Section 3: Customer Information */}
           <div className="space-y-3">
-            <h5 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-cyan-400" />
-              Customer Details
-            </h5>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h5 className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-cyan-400" />
+                Customer Details
+              </h5>
+              {selectedPlayerUid && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-brand-lime/15 border border-brand-lime/30 text-brand-lime text-[10px] font-black uppercase tracking-wider">
+                  <UserCheck className="w-3 h-3" /> Linked Registered Player
+                </span>
+              )}
+            </div>
+
+            {/* Search & Link Registered Player Combobox */}
+            {Array.isArray(users) && users.length > 0 && (
+              <div className="relative">
+                <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                  Search Registered Player (Auto-fills & links player account)
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-brand-lime absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={playerSearchQuery}
+                    onFocus={() => setIsPlayerDropdownOpen(true)}
+                    onChange={(e) => {
+                      setPlayerSearchQuery(e.target.value);
+                      setIsPlayerDropdownOpen(true);
+                      if (!e.target.value.trim()) {
+                        setSelectedPlayerUid('');
+                      }
+                    }}
+                    placeholder="Search player by name, email, or phone..."
+                    className="w-full pl-9 pr-8 py-2 bg-slate-950 border border-slate-800 rounded-xl text-xs text-white focus:outline-none focus:border-brand-lime"
+                  />
+                  {(playerSearchQuery || selectedPlayerUid) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlayerSearchQuery('');
+                        setSelectedPlayerUid('');
+                        setIsPlayerDropdownOpen(false);
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                      title="Clear player selection"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {isPlayerDropdownOpen && filteredPlayerUsers.length > 0 && (
+                  <div className="absolute z-30 mt-1 w-full max-h-52 overflow-y-auto rounded-2xl bg-slate-950 border border-slate-800 shadow-2xl divide-y divide-slate-800/60">
+                    {filteredPlayerUsers.map((u, idx) => (
+                      <button
+                        key={u.uid || u.email || idx}
+                        type="button"
+                        onClick={() => handleSelectExistingPlayer(u)}
+                        className="w-full px-3.5 py-2.5 text-left hover:bg-slate-900 transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            {u.name || u.email?.split('@')[0] || 'Player'}
+                          </div>
+                          <div className="text-[11px] text-slate-400 font-mono truncate">
+                            {u.email} {u.phone ? `• ${u.phone}` : ''}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-md bg-brand-lime/10 border border-brand-lime/30 text-brand-lime text-[10px] font-extrabold uppercase shrink-0">
+                          Select
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>

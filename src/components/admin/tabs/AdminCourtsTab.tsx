@@ -16,7 +16,7 @@ import {
   Check,
   Share2,
 } from 'lucide-react';
-import { type Court, type Booking, type UserPermissions, type GcashAccount, type AdminCourtsSubTab, type Company, isCourtAssociatedWithCompany } from '../adminTypes';
+import { type Court, type Booking, type UserPermissions, type GcashAccount, type AdminCourtsSubTab, type Company, type UserAccount, isCourtAssociatedWithCompany } from '../adminTypes';
 import { type OpenPlayEvent } from '../../OpenPlayDetails';
 import { AdminCourtDetails } from './AdminCourtDetails';
 import { CourtQrModal } from '../modals/CourtQrModal';
@@ -28,6 +28,7 @@ interface AdminCourtsTabProps {
   openPlayEvents?: OpenPlayEvent[];
   myCompany?: Company | null;
   companies?: Company[];
+  users?: UserAccount[];
   isSuperAdmin?: boolean;
   selectedCompanyFilter?: string | null;
   onSelectCompanyFilter?: (companyId: string | null) => void;
@@ -50,6 +51,7 @@ export const AdminCourtsTab: React.FC<AdminCourtsTabProps> = ({
   openPlayEvents = [],
   myCompany = null,
   companies = [],
+  users = [],
   isSuperAdmin = false,
   selectedCompanyFilter = null,
   onSelectCompanyFilter: _onSelectCompanyFilter,
@@ -135,6 +137,8 @@ export const AdminCourtsTab: React.FC<AdminCourtsTabProps> = ({
         existingBookings={bookings}
         openPlayEvents={openPlayEvents}
         myCompany={myCompany}
+        companies={companies}
+        users={users}
         onSaveBooking={onSaveManualBooking || (async () => {})}
         isSubmitting={isSubmittingManualBooking}
       />

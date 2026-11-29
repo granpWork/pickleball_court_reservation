@@ -78,13 +78,14 @@ export const PlayerOpenPlayTab: React.FC<PlayerOpenPlayTabProps> = ({
           {openPlayRegs.map((reg) => {
             const isWaitlist = reg.status === 'waitlisted' || reg.paymentStatus === 'waitlisted';
             const isCancelled = reg.status === 'cancelled';
+            const isPending = !isWaitlist && !isCancelled && (reg.status === 'pending' || reg.paymentStatus === 'pending_verification' || (reg.paymentStatus as string) === 'pending');
 
             return (
               <div
                 key={reg.id}
                 onClick={() => onOpenEventDetails(reg.eventId)}
                 className={`glass-panel border rounded-3xl p-5 shadow-xl text-left space-y-4 relative overflow-hidden transition-all cursor-pointer group hover:scale-[1.01] ${
-                  isWaitlist
+                  isWaitlist || isPending
                     ? 'border-amber-500/30 bg-amber-950/10'
                     : isCancelled
                     ? 'border-slate-800 bg-slate-950/40 opacity-75'
@@ -115,6 +116,10 @@ export const PlayerOpenPlayTab: React.FC<PlayerOpenPlayTabProps> = ({
                     ) : isCancelled ? (
                       <span className="px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[10px] font-black uppercase tracking-wider">
                         Cancelled
+                      </span>
+                    ) : isPending ? (
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-black uppercase tracking-wider flex items-center gap-1">
+                        <Hourglass className="w-3 h-3" /> Pending Verification
                       </span>
                     ) : (
                       <span className="px-2.5 py-0.5 rounded-full bg-brand-lime/20 border border-brand-lime/40 text-brand-lime text-[10px] font-black uppercase tracking-wider flex items-center gap-1">

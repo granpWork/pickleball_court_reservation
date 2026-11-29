@@ -1584,8 +1584,8 @@ export const AdminOpenPlayEventDetails: React.FC<AdminOpenPlayEventDetailsProps>
   const isAddPlayerDisabled = isEventExpired || event.status === 'expired' || event.status === 'completed' || isFull;
   const primaryCount = allAttendees.filter((a) => a.type === 'primary').length;
   const guestCount = allAttendees.filter((a) => a.type === 'guest').length;
-  const approvedHeadcount = allAttendees.filter((a) => a.status === 'approved' || a.paymentStatus === 'paid').length;
   const pendingHeadcount = allAttendees.filter((a) => a.paymentStatus === 'pending_verification' || a.status === 'pending').length;
+  const approvedHeadcount = allAttendees.filter((a) => a.paymentStatus !== 'pending_verification' && a.status !== 'pending' && (a.status === 'approved' || a.paymentStatus === 'paid')).length;
   const attendedCount = allAttendees.filter((a) => getAttendanceStatus(a.id) === 'present').length;
   const attendancePercent = totalHeadcount > 0 ? Math.round((attendedCount / totalHeadcount) * 100) : 0;
   const feePerPlayer = event.registrationFee || 0;
@@ -2652,8 +2652,8 @@ export const AdminOpenPlayEventDetails: React.FC<AdminOpenPlayEventDetailsProps>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
               {filteredAttendees.map((att, idx) => {
                 const isWaitlisted = att.status === 'waitlisted' || att.paymentStatus === 'waitlisted';
-                const isApproved = att.status === 'approved' || att.paymentStatus === 'paid';
-                const isPending = att.paymentStatus === 'pending_verification';
+                const isPending = att.paymentStatus === 'pending_verification' || att.status === 'pending';
+                const isApproved = !isPending && (att.status === 'approved' || att.paymentStatus === 'paid');
 
                 return (
                   <div
@@ -3157,13 +3157,13 @@ export const AdminOpenPlayEventDetails: React.FC<AdminOpenPlayEventDetailsProps>
                     )}
 
                     <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase border ${
-                      att.status === 'approved' || att.paymentStatus === 'paid'
-                        ? 'bg-brand-emerald/10 border-brand-emerald/30 text-brand-emerald'
-                        : att.paymentStatus === 'pending_verification'
+                      att.paymentStatus === 'pending_verification' || att.status === 'pending'
                         ? 'bg-yellow-500/10 border-yellow-500/30 text-yellow-400'
+                        : att.status === 'approved' || att.paymentStatus === 'paid'
+                        ? 'bg-brand-emerald/10 border-brand-emerald/30 text-brand-emerald'
                         : 'bg-red-500/10 border-red-500/30 text-red-400'
                     }`}>
-                      {att.status === 'approved' || att.paymentStatus === 'paid' ? '✓ Confirmed' : att.paymentStatus === 'pending_verification' ? '⏳ Pending' : '✕ Rejected'}
+                      {att.paymentStatus === 'pending_verification' || att.status === 'pending' ? '⏳ Pending' : att.status === 'approved' || att.paymentStatus === 'paid' ? '✓ Confirmed' : '✕ Rejected'}
                     </span>
 
                     {!isWaitlisted && (
@@ -3259,8 +3259,8 @@ export const AdminOpenPlayEventDetails: React.FC<AdminOpenPlayEventDetailsProps>
                   ) : (
                     filteredAttendees.map((att, idx) => {
                       const isWaitlisted = att.status === 'waitlisted' || att.paymentStatus === 'waitlisted';
-                      const isApproved = att.status === 'approved' || att.paymentStatus === 'paid';
-                      const isPending = att.paymentStatus === 'pending_verification';
+                      const isPending = att.paymentStatus === 'pending_verification' || att.status === 'pending';
+                      const isApproved = !isPending && (att.status === 'approved' || att.paymentStatus === 'paid');
 
                       return (
                         <tr key={att.id} className={`hover:bg-slate-900/40 transition-colors ${attendanceMap[att.id] ? 'bg-slate-900/60' : ''}`}>

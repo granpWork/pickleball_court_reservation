@@ -7,6 +7,7 @@ import {
   AlertCircle,
   X,
   CloudRain,
+  Hourglass,
 } from 'lucide-react';
 import type { Voucher } from './AdminDashboard';
 import { db, isFirebaseConfigured } from '../firebase';
@@ -181,17 +182,45 @@ export default function Profile({ user, setView, onLogout, setOpenPlayEventId }:
         return false;
       };
 
-      // 2. Fetch court bookings for this user
+      // 2. Fetch court bookings & open play bookings for this user
       const bookingsMap = new Map<string, Booking>();
+      const regsMap = new Map<string, OpenPlayRegistration>();
+
+      const processUserBookingOrReg = (docId: string, bData: any) => {
+        if (!isUserBooking(bData)) return;
+        const isOp = bData.type === 'open_play' || bData.type === 'openplay' || Boolean(bData.openPlayEventId);
+        if (isOp && bData.openPlayEventId) {
+          regsMap.set(docId, {
+            id: docId,
+            eventId: bData.openPlayEventId,
+            eventTitle: bData.openPlayTitle || bData.courtName || 'Pickleball Open Play',
+            eventDate: bData.date || bData.eventDate,
+            registrationFee: bData.totalCost || bData.registrationFee || 0,
+            playerUid: bData.userId || bData.user?.uid || '',
+            playerName: bData.userName || bData.user?.name || 'Player',
+            playerEmail: bData.userEmail || bData.user?.email || '',
+            playerPhone: bData.userPhone || bData.user?.phone || '',
+            playerCount: bData.playerCount || 1,
+            guestCount: bData.guestCount || (bData.guests?.length || 0),
+            guests: bData.guests || [],
+            guestNames: bData.guestNames || [],
+            guestEmails: bData.guestEmails || [],
+            gcashReferenceNumber: bData.gcashReferenceNumber,
+            receiptImageUrl: bData.receiptImageUrl,
+            paymentStatus: bData.paymentStatus || (bData.status === 'approved' ? 'paid' : 'pending_verification'),
+            status: bData.status || (bData.paymentStatus === 'paid' ? 'approved' : 'pending'),
+            createdAt: bData.createdAt || new Date().toISOString(),
+          } as OpenPlayRegistration);
+        } else {
+          bookingsMap.set(docId, { ...bData, id: docId });
+        }
+      };
 
       if (isFirebaseConfigured && db) {
         try {
           const bSnap = await getDocs(collection(db, 'bookings'));
           bSnap.forEach((dSnap) => {
-            const bData = dSnap.data() as any;
-            if (isUserBooking(bData)) {
-              bookingsMap.set(dSnap.id, { ...bData, id: dSnap.id });
-            }
+            processUserBookingOrReg(dSnap.id, dSnap.data() as any);
           });
         } catch (e) {
           console.warn('Error fetching bookings from Firestore:', e);
@@ -204,8 +233,9 @@ export default function Profile({ user, setView, onLogout, setOpenPlayEventId }:
         if (localStr) {
           const localBookings = JSON.parse(localStr) as Booking[];
           localBookings.forEach((b) => {
-            if (isUserBooking(b)) {
-              bookingsMap.set(b.id || b.bookingId || 'local-' + Math.random(), b);
+            const docKey = b.id || b.bookingId || b.bookingReference || 'local-' + Math.random();
+            if (!bookingsMap.has(docKey) && !regsMap.has(docKey)) {
+              processUserBookingOrReg(docKey, b);
             }
           });
         }
@@ -217,15 +247,14 @@ export default function Profile({ user, setView, onLogout, setOpenPlayEventId }:
       setMyBookings(sortedBookings);
 
       // 3. Fetch Open Play Registrations
-      const regsMap = new Map<string, OpenPlayRegistration>();
-
       if (isFirebaseConfigured && db) {
         try {
           const rSnap = await getDocs(collection(db, 'openplay_registrations'));
           rSnap.forEach((dSnap) => {
             const rData = dSnap.data() as any;
             if (isUserBooking(rData)) {
-              regsMap.set(dSnap.id, { ...rData, id: dSnap.id });
+              const existing = regsMap.get(dSnap.id);
+              regsMap.set(dSnap.id, { ...existing, ...rData, id: dSnap.id });
             }
           });
         } catch (e) {
@@ -238,7 +267,7 @@ export default function Profile({ user, setView, onLogout, setOpenPlayEventId }:
         if (localRegsStr) {
           const localRegs = JSON.parse(localRegsStr) as OpenPlayRegistration[];
           localRegs.forEach((r) => {
-            if (isUserBooking(r)) {
+            if (isUserBooking(r) && !regsMap.has(r.id)) {
               regsMap.set(r.id, r);
             }
           });
@@ -576,51 +605,76 @@ export default function Profile({ user, setView, onLogout, setOpenPlayEventId }:
       </div>
 
       {/* QR Code Pass Lightbox Modal */}
-      {selectedPassBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in">
-          <div className="glass-panel border border-emerald-500/40 bg-[#090d16] rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center space-y-5 shadow-2xl relative">
-            <button
-              type="button"
-              onClick={() => setSelectedPassBooking(null)}
-              className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+      {selectedPassBooking && (() => {
+        const isPassPending =
+          selectedPassBooking.status === 'pending' ||
+          selectedPassBooking.paymentStatus === 'pending_verification' ||
+          selectedPassBooking.paymentStatus === 'pending';
 
-            <div>
-              <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-black uppercase tracking-wider">
-                ENTRY PASS
-              </span>
-              <h3 className="text-lg font-black text-white mt-1">
-                {selectedPassBooking.courtName}
-              </h3>
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in">
+            <div className={`glass-panel border bg-[#090d16] rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center space-y-5 shadow-2xl relative ${
+              isPassPending ? 'border-amber-500/40' : 'border-emerald-500/40'
+            }`}>
+              <button
+                type="button"
+                onClick={() => setSelectedPassBooking(null)}
+                className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div>
+                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                  isPassPending
+                    ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                    : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                }`}>
+                  {isPassPending ? 'PENDING VERIFICATION' : 'ENTRY PASS'}
+                </span>
+                <h3 className="text-lg font-black text-white mt-1">
+                  {selectedPassBooking.courtName}
+                </h3>
+              </div>
+
+              {isPassPending ? (
+                <div className="p-6 rounded-2xl bg-slate-950 border border-dashed border-amber-500/30 mx-auto shadow-inner flex flex-col items-center justify-center space-y-2.5">
+                  <Hourglass className="w-10 h-10 text-amber-400 animate-pulse" />
+                  <div className="text-xs font-extrabold text-amber-300 uppercase tracking-wider">
+                    Payment Under Admin Review
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    Your GCash payment receipt has been submitted. This QR entry pass will activate automatically as soon as the venue administrator verifies and approves your payment.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 inline-block mx-auto shadow-inner">
+                  <img
+                    src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
+                      selectedPassBooking.bookingId || selectedPassBooking.id
+                    )}&color=a6e224&bgcolor=090d16`}
+                    alt="QR Pass"
+                    className="w-48 h-48 object-contain rounded-xl mx-auto"
+                  />
+                </div>
+              )}
+
+              <div className="text-xs text-slate-300 font-mono space-y-1 bg-slate-950 p-3 rounded-2xl border border-slate-800">
+                <div>Date: {selectedPassBooking.date}</div>
+                <div className="text-brand-lime font-bold">Hours: {selectedPassBooking.slots?.join(', ')}</div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSelectedPassBooking(null)}
+                className="w-full py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold text-xs hover:bg-slate-800 cursor-pointer"
+              >
+                Close Pass
+              </button>
             </div>
-
-            <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 inline-block mx-auto shadow-inner">
-              <img
-                src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
-                  selectedPassBooking.bookingId || selectedPassBooking.id
-                )}&color=a6e224&bgcolor=090d16`}
-                alt="QR Pass"
-                className="w-48 h-48 object-contain rounded-xl mx-auto"
-              />
-            </div>
-
-            <div className="text-xs text-slate-300 font-mono space-y-1 bg-slate-950 p-3 rounded-2xl border border-slate-800">
-              <div>Date: {selectedPassBooking.date}</div>
-              <div className="text-brand-lime font-bold">Hours: {selectedPassBooking.slots?.join(', ')}</div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSelectedPassBooking(null)}
-              className="w-full py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-white font-bold text-xs hover:bg-slate-800 cursor-pointer"
-            >
-              Close Pass
-            </button>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Cancel Reservation Modal */}
       {refundModalBooking && (

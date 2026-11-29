@@ -614,17 +614,26 @@ export default function Checkout({
         }
       }
 
-      // 3. Load Court Facility Owner & Company details
-      if (checkoutDetails.courtId) {
+      // 3. Load Court / Open Play Facility Owner & Company details
+      if (checkoutDetails.courtId || checkoutDetails.openPlayEventId) {
         let rawCourt: any = null;
+        let rawOpenPlayEvent: any = null;
+        const targetEventId = checkoutDetails.openPlayEventId || (isOpenPlay ? checkoutDetails.courtId : '');
+
         if (isFirebaseConfigured && db) {
           try {
-            const cSnap = await getDoc(doc(db, 'courts', checkoutDetails.courtId));
-            if (cSnap.exists()) rawCourt = cSnap.data();
+            if (checkoutDetails.courtId) {
+              const cSnap = await getDoc(doc(db, 'courts', checkoutDetails.courtId));
+              if (cSnap.exists()) rawCourt = cSnap.data();
+            }
+            if (!rawCourt && targetEventId) {
+              const evSnap = await getDoc(doc(db, 'openplay_events', targetEventId));
+              if (evSnap.exists()) rawOpenPlayEvent = evSnap.data();
+            }
           } catch (e) {}
         }
 
-        if (!rawCourt) {
+        if (!rawCourt && checkoutDetails.courtId) {
           const cStr = localStorage.getItem('picklepoint_courts');
           if (cStr) {
             try {
@@ -634,41 +643,84 @@ export default function Checkout({
           }
         }
 
-        let resolvedCompName = (checkoutDetails.companyName && checkoutDetails.companyName !== checkoutDetails.courtName) 
-          ? checkoutDetails.companyName 
-          : ((rawCourt?.ownerCompanyName && rawCourt.ownerCompanyName !== rawCourt.name) ? rawCourt.ownerCompanyName : '');
-        let resolvedAddress = checkoutDetails.companyAddress || rawCourt?.companyAddress || rawCourt?.location || checkoutDetails.courtLocation;
-        let resolvedEmail = checkoutDetails.hostEmail || rawCourt?.ownerEmail || rawCourt?.contactEmail || '';
-        let resolvedPhone = checkoutDetails.hostPhone || rawCourt?.ownerPhone || rawCourt?.contactPhone || '';
-        let resolvedCompId = '';
+        if (!rawOpenPlayEvent && targetEventId) {
+          const evStr = localStorage.getItem('picklepoint_openplay_events');
+          if (evStr) {
+            try {
+              const evList = JSON.parse(evStr);
+              rawOpenPlayEvent = evList.find((ev: any) => ev.id === targetEventId);
+            } catch (e) {}
+          }
+        }
 
-        const ownerId = rawCourt?.ownerId || rawCourt?.companyId || checkoutDetails.courtOwnerId;
-        
+        let resolvedCompName =
+          (checkoutDetails.companyName && checkoutDetails.companyName !== checkoutDetails.courtName)
+            ? checkoutDetails.companyName
+            : (checkoutDetails.ownerCompanyName && checkoutDetails.ownerCompanyName !== checkoutDetails.courtName)
+            ? checkoutDetails.ownerCompanyName
+            : (rawOpenPlayEvent?.companyName && rawOpenPlayEvent.companyName !== rawOpenPlayEvent.title)
+            ? rawOpenPlayEvent.companyName
+            : ((rawCourt?.ownerCompanyName && rawCourt.ownerCompanyName !== rawCourt.name) ? rawCourt.ownerCompanyName : '');
+        let resolvedAddress =
+          checkoutDetails.companyAddress ||
+          rawOpenPlayEvent?.location ||
+          rawCourt?.companyAddress ||
+          rawCourt?.location ||
+          checkoutDetails.courtLocation;
+        let resolvedEmail =
+          checkoutDetails.hostEmail ||
+          (checkoutDetails as any).ownerEmail ||
+          rawOpenPlayEvent?.hostEmail ||
+          rawOpenPlayEvent?.createdByEmail ||
+          rawCourt?.ownerEmail ||
+          rawCourt?.contactEmail ||
+          '';
+        let resolvedPhone =
+          checkoutDetails.hostPhone ||
+          (checkoutDetails as any).ownerPhone ||
+          rawOpenPlayEvent?.hostPhone ||
+          rawCourt?.ownerPhone ||
+          rawCourt?.contactPhone ||
+          '';
+        let resolvedCompId =
+          checkoutDetails.companyId ||
+          rawOpenPlayEvent?.companyId ||
+          rawCourt?.companyId ||
+          '';
+
+        const ownerId =
+          rawCourt?.ownerId ||
+          rawOpenPlayEvent?.createdByUid ||
+          checkoutDetails.courtOwnerId ||
+          resolvedCompId;
+
         // 2-Step Firestore / LocalStorage Company Resolution
         if (isFirebaseConfigured && db) {
           try {
             let matchedUserEmail = resolvedEmail;
-            let matchedUserCompanyId = '';
+            let matchedUserCompanyId = resolvedCompId;
             if (ownerId && ownerId !== 'system') {
               const uSnap = await getDoc(doc(db, 'users', ownerId));
               if (uSnap.exists()) {
                 const uData = uSnap.data();
                 if (uData.email) matchedUserEmail = uData.email;
-                if (uData.companyId) matchedUserCompanyId = uData.companyId;
-                if (uData.companyName) resolvedCompName = uData.companyName;
+                if (uData.companyId && !matchedUserCompanyId) matchedUserCompanyId = uData.companyId;
+                if (uData.companyName && !resolvedCompName) resolvedCompName = uData.companyName;
               }
             }
 
             const compDocs = await getDocs(collection(db, 'companies'));
             const compList = compDocs.docs.map(d => ({ id: d.id, ...d.data() }) as any);
             const matchedComp = compList.find((c: any) =>
+              (resolvedCompId && c.id === resolvedCompId) ||
               (matchedUserCompanyId && c.id === matchedUserCompanyId) ||
               c.id === ownerId ||
               (matchedUserEmail && c.clientAdminEmail?.toLowerCase() === matchedUserEmail.toLowerCase()) ||
               (ownerId && c.clientAdminEmail?.toLowerCase() === ownerId.toLowerCase()) ||
               (resolvedCompName && c.name?.toLowerCase() === resolvedCompName.toLowerCase()) ||
+              (rawOpenPlayEvent?.companyName && c.name?.toLowerCase() === rawOpenPlayEvent.companyName.toLowerCase()) ||
               (rawCourt?.ownerCompanyName && c.name?.toLowerCase() === rawCourt.ownerCompanyName.toLowerCase())
-            ) || (compList.length > 0 ? compList[0] : null);
+            );
 
             if (matchedComp) {
               if (matchedComp.id) resolvedCompId = matchedComp.id;
@@ -689,16 +741,18 @@ export default function Checkout({
             const localUsers = usersStr ? JSON.parse(usersStr) : [];
             const matchedUser = localUsers.find((u: any) => u.uid === ownerId || u.id === ownerId || u.email?.toLowerCase() === ownerId?.toLowerCase());
             const matchedUserEmail = matchedUser?.email || resolvedEmail;
-            const matchedUserCompanyId = matchedUser?.companyId;
+            const matchedUserCompanyId = resolvedCompId || matchedUser?.companyId;
 
             const matchedComp = localComps.find((comp: any) =>
+              (resolvedCompId && comp.id === resolvedCompId) ||
               (matchedUserCompanyId && comp.id === matchedUserCompanyId) ||
               comp.id === ownerId ||
               (matchedUserEmail && comp.clientAdminEmail?.toLowerCase() === matchedUserEmail.toLowerCase()) ||
               (ownerId && comp.clientAdminEmail?.toLowerCase() === ownerId.toLowerCase()) ||
               (resolvedCompName && comp.name?.toLowerCase() === resolvedCompName.toLowerCase()) ||
+              (rawOpenPlayEvent?.companyName && comp.name?.toLowerCase() === rawOpenPlayEvent.companyName.toLowerCase()) ||
               (rawCourt?.ownerCompanyName && comp.name?.toLowerCase() === rawCourt.ownerCompanyName.toLowerCase())
-            ) || (localComps.length > 0 ? localComps[0] : null);
+            );
 
             if (matchedComp) {
               if (matchedComp.id) resolvedCompId = matchedComp.id;
@@ -1172,6 +1226,66 @@ export default function Checkout({
     if (isFirebaseConfigured && db) {
       try {
         await setDoc(doc(db, 'bookings', refNum), cleanPayload);
+
+        // Also sync Open Play checkout registration to 'openplay_registrations' so roster & checkouts stay in lockstep
+        if (isOpenPlay && checkoutDetails.openPlayEventId) {
+          const regDocPayload = JSON.parse(JSON.stringify({
+            id: refNum,
+            eventId: checkoutDetails.openPlayEventId,
+            openPlayEventId: checkoutDetails.openPlayEventId,
+            eventTitle: checkoutDetails.openPlayTitle || checkoutDetails.courtName,
+            openPlayTitle: checkoutDetails.openPlayTitle || checkoutDetails.courtName,
+            openPlayCategory: checkoutDetails.openPlayCategory || 'Open Play',
+            eventDate: checkoutDetails.date,
+            date: checkoutDetails.date,
+            slots: checkoutDetails.slots || [],
+            registrationFee: (checkoutDetails as any).openPlayFeePerPlayer || (checkoutDetails as any).courtPrice || 0,
+            totalCost: finalTotal,
+            companyId: companyId || checkoutDetails.companyId || '',
+            companyName: resolvedOwnerCompanyName,
+            ownerCompanyName: resolvedOwnerCompanyName,
+            ownerCompanyAddress: resolvedOwnerCompanyAddress,
+            ownerEmail: resolvedOwnerEmail,
+            ownerPhone: resolvedOwnerPhone,
+            courtOwnerId: courtOwnerId || checkoutDetails.courtOwnerId || '',
+            playerUid: user?.uid || 'anonymous',
+            playerName: name,
+            playerEmail: email,
+            playerPhone: phone,
+            duprId: duprId.trim(),
+            playerCount: isAddGuestOnly ? playerCount : playerCount,
+            guestCount: isAddGuestOnly ? playerCount : guests.length,
+            guests: validGuests,
+            guestNames: validGuests.map(g => g.name).filter(Boolean),
+            guestEmails: validGuests.map(g => g.email).filter(Boolean),
+            isAddGuestOnly,
+            primaryPlayerName: name,
+            primaryPlayerEmail: email,
+            paymentMethod: resolvedPaymentMethod,
+            gcashReferenceNumber: isVoucherPayment ? (appliedVoucher?.code || 'VOUCHER') : gcashReferenceNumber,
+            receiptImageUrl: isVoucherPayment ? '' : receiptImageBase64,
+            paymentStatus: resolvedPaymentStatus,
+            status: resolvedBookingStatus,
+            bookingReference: refNum,
+            createdAt: cleanPayload.createdAt,
+          }));
+          try {
+            await setDoc(doc(db, 'openplay_registrations', refNum), regDocPayload);
+          } catch (regErr) {
+            console.warn('Firestore openplay_registrations dual-write warning:', regErr);
+          }
+          try {
+            const regsStr = localStorage.getItem('picklepoint_openplay_registrations');
+            const localRegs = regsStr ? JSON.parse(regsStr) : [];
+            const regIdx = localRegs.findIndex((r: any) => r.id === refNum);
+            if (regIdx >= 0) {
+              localRegs[regIdx] = regDocPayload;
+            } else {
+              localRegs.push(regDocPayload);
+            }
+            localStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(localRegs));
+          } catch (e) {}
+        }
         
         // Sync to LocalStorage for offline and multi-tab instant availability
         try {

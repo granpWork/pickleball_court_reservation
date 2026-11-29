@@ -73,7 +73,7 @@ import {
 } from 'lucide-react';
 import { db, isFirebaseConfigured } from '../firebase';
 import { collection, getDocs, doc, updateDoc, deleteDoc, setDoc, query, where, getDoc, onSnapshot } from 'firebase/firestore';
-import { sendCustomUserEmail, sendBookingStatusUpdateEmail, sendPaymentApprovalReceiptEmail, sendCompanyApprovalEmail, sendVoucherIssuedEmail, sendRefundConfirmationEmail, sendNonRefundableCancellationEmail, sendPendingPaymentsReminderEmail, sendUserInvitationEmail, resolveVenueNotificationRecipients, sendBookingActionAdminAuditEmail } from '../services/emailService';
+import { sendCustomUserEmail, sendBookingConfirmationEmail, sendBookingStatusUpdateEmail, sendPaymentApprovalReceiptEmail, sendCompanyApprovalEmail, sendVoucherIssuedEmail, sendRefundConfirmationEmail, sendNonRefundableCancellationEmail, sendPendingPaymentsReminderEmail, sendUserInvitationEmail, resolveVenueNotificationRecipients, sendBookingActionAdminAuditEmail } from '../services/emailService';
 import { isEventExpired, formatTime12h, formatEventDateLong, normalizeOpenPlayEvent, type OpenPlayEvent, type OpenPlayRegistration } from './OpenPlayDetails';
 import { OpenPlayRulesPostersManager } from './admin/tabs/openplay/OpenPlayRulesPostersManager';
 import { safeFetchPsgcJson } from '../services/psgcService';
@@ -2968,6 +2968,9 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
 
     // 3. Update React state immediately
     setBookings((prev) => prev.map((b) => (matchFn(b) ? { ...b, ...updatedFields } : b)));
+    setOpenPlayRegistrations((prev) =>
+      prev.map((r) => (matchFn(r, r.id) ? { ...r, ...updatedFields } : r))
+    );
     window.dispatchEvent(new Event('picklepoint_booking_added'));
   };
 
@@ -3021,6 +3024,50 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         (matchedCourt as any)?.gcashAccountId ||
         '';
 
+      const rawCandidateEmail = (bookingData.userEmail || bookingData.user?.email || '').trim().toLowerCase();
+      const rawCandidateName = (bookingData.userName || bookingData.user?.name || '').trim().toLowerCase();
+      const matchedPlayerAccount = users.find(
+        (u) =>
+          ((bookingData as any).userId && u.uid === (bookingData as any).userId) ||
+          (bookingData.user?.uid && u.uid === bookingData.user.uid) ||
+          (rawCandidateEmail &&
+            !rawCandidateEmail.includes('@internal') &&
+            rawCandidateEmail !== 'walkin@bookpicklecourt.com' &&
+            u.email?.toLowerCase() === rawCandidateEmail) ||
+          ((!rawCandidateEmail || rawCandidateEmail === 'walkin@bookpicklecourt.com') &&
+            rawCandidateName &&
+            rawCandidateName !== 'walk-in guest' &&
+            u.name?.trim().toLowerCase() === rawCandidateName)
+      );
+
+      const resolvedPlayerUid =
+        (bookingData as any).userId ||
+        bookingData.user?.uid ||
+        matchedPlayerAccount?.uid ||
+        '';
+      const resolvedPlayerName =
+        bookingData.userName ||
+        bookingData.user?.name ||
+        matchedPlayerAccount?.name ||
+        'Walk-in Guest';
+      const resolvedPlayerEmail =
+        (rawCandidateEmail && rawCandidateEmail !== 'walkin@bookpicklecourt.com'
+          ? bookingData.userEmail || bookingData.user?.email
+          : matchedPlayerAccount?.email) ||
+        bookingData.userEmail ||
+        bookingData.user?.email ||
+        'walkin@bookpicklecourt.com';
+      const resolvedPlayerPhone =
+        bookingData.userPhone ||
+        bookingData.user?.phone ||
+        (matchedPlayerAccount as any)?.phone ||
+        '';
+
+      const resolvedStatus: Booking['status'] = (bookingData.status as any) || 'pending';
+      const resolvedPaymentStatus =
+        bookingData.paymentStatus ||
+        (resolvedStatus === 'approved' ? 'paid' : resolvedStatus === 'cancelled' ? 'failed' : 'pending_verification');
+
       const fullBooking: Booking = {
         id: docId,
         ...( { firestoreDocId: docId, originalId: docId } as any ),
@@ -3042,13 +3089,19 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         date: bookingData.date!,
         slots: bookingData.slots || [],
         totalCost: bookingData.totalCost || 0,
-        status: (bookingData.status as any) || 'approved',
+        status: resolvedStatus,
         paymentMethod: bookingData.paymentMethod || 'cash',
-        paymentStatus: bookingData.paymentStatus || 'paid',
-        user: bookingData.user || { name: 'Walk-in Guest', email: 'walkin@bookpicklecourt.com' },
-        userName: bookingData.userName || bookingData.user?.name || 'Walk-in Guest',
-        userEmail: bookingData.userEmail || bookingData.user?.email || 'walkin@bookpicklecourt.com',
-        userPhone: bookingData.userPhone || bookingData.user?.phone || '',
+        paymentStatus: resolvedPaymentStatus,
+        ...(resolvedPlayerUid ? { userId: resolvedPlayerUid } : {}),
+        user: {
+          ...(resolvedPlayerUid ? { uid: resolvedPlayerUid } : {}),
+          name: resolvedPlayerName,
+          email: resolvedPlayerEmail,
+          ...(resolvedPlayerPhone ? { phone: resolvedPlayerPhone } : {}),
+        },
+        userName: resolvedPlayerName,
+        userEmail: resolvedPlayerEmail,
+        userPhone: resolvedPlayerPhone,
         createdAt: bookingData.createdAt || new Date().toISOString(),
         bookingReference: cleanBookingRef,
         ...(preservedAdminNotes ? { adminNotes: preservedAdminNotes, notes: preservedAdminNotes } as any : {}),
@@ -3063,6 +3116,30 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         } catch (cloudErr) {
           console.warn('⚠️ Firestore manual booking save failed, caching locally:', cloudErr);
         }
+      }
+
+      // Dispatch booking confirmation email to the player if a real player email was provided
+      const isRealPlayerEmail =
+        Boolean(resolvedPlayerEmail) &&
+        resolvedPlayerEmail.includes('@') &&
+        !resolvedPlayerEmail.toLowerCase().includes('@internal') &&
+        resolvedPlayerEmail.toLowerCase() !== 'walkin@bookpicklecourt.com';
+      if (isRealPlayerEmail) {
+        sendBookingConfirmationEmail({
+          bookingId: fullBooking.bookingReference || fullBooking.id,
+          courtName: fullBooking.courtName,
+          date: fullBooking.date,
+          slots: fullBooking.slots || [],
+          totalCost: fullBooking.totalCost || 0,
+          userEmail: resolvedPlayerEmail,
+          userName: resolvedPlayerName,
+          paymentMethod: fullBooking.paymentMethod || 'cash',
+          bookingReference: fullBooking.bookingReference || fullBooking.id,
+          ownerCompanyName: resolvedOwnerCompanyName || fullBooking.courtName,
+          ownerCompanyAddress: resolvedOwnerAddress,
+          ownerEmail: resolvedOwnerEmail,
+          ownerPhone: resolvedOwnerPhone,
+        }).catch((err) => console.warn('Manual booking confirmation email failed:', err));
       }
 
       const updatedBookings = [fullBooking, ...bookings];
@@ -3109,24 +3186,45 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         lastModifiedAt: modifiedTimestamp,
       };
 
-      if (updatedData.userName !== undefined) {
-        updatePayload.userName = updatedData.userName;
+      if (updatedData.userName !== undefined || updatedData.userEmail !== undefined || updatedData.userPhone !== undefined) {
+        const targetEmail = (updatedData.userEmail ?? (typeof targetBooking === 'object' ? targetBooking.userEmail || targetBooking.user?.email : '') ?? '').trim();
+        const targetName = (updatedData.userName ?? (typeof targetBooking === 'object' ? targetBooking.userName || targetBooking.user?.name : '') ?? '').trim();
+        const matchedAccount = users.find(
+          (u) =>
+            (targetEmail && u.email?.toLowerCase() === targetEmail.toLowerCase()) ||
+            (!targetEmail && targetName && u.name?.trim().toLowerCase() === targetName.toLowerCase())
+        );
+        const existingUid = typeof targetBooking === 'object' ? (targetBooking as any).userId || targetBooking.user?.uid : undefined;
+        const resolvedUid = matchedAccount?.uid || existingUid || '';
+
+        if (updatedData.userName !== undefined) updatePayload.userName = updatedData.userName;
+        if (updatedData.userEmail !== undefined) updatePayload.userEmail = updatedData.userEmail;
+        if (updatedData.userPhone !== undefined) updatePayload.userPhone = updatedData.userPhone;
+        if (resolvedUid) updatePayload.userId = resolvedUid;
+
         updatePayload.user = {
           ...(typeof targetBooking === 'object' ? targetBooking.user : {}),
-          name: updatedData.userName,
-          email: updatedData.userEmail || (typeof targetBooking === 'object' ? targetBooking.user?.email : ''),
-          phone: updatedData.userPhone || (typeof targetBooking === 'object' ? targetBooking.user?.phone : ''),
+          ...(resolvedUid ? { uid: resolvedUid } : {}),
+          name: targetName || (typeof targetBooking === 'object' ? targetBooking.user?.name : '') || 'Player',
+          email: targetEmail || matchedAccount?.email || (typeof targetBooking === 'object' ? targetBooking.user?.email : '') || '',
+          phone: updatedData.userPhone ?? (typeof targetBooking === 'object' ? targetBooking.user?.phone : '') ?? '',
         };
       }
-      if (updatedData.userEmail !== undefined) updatePayload.userEmail = updatedData.userEmail;
-      if (updatedData.userPhone !== undefined) updatePayload.userPhone = updatedData.userPhone;
       if (updatedData.paymentMethod !== undefined) updatePayload.paymentMethod = updatedData.paymentMethod;
       if (updatedData.totalCost !== undefined) updatePayload.totalCost = updatedData.totalCost;
       if (updatedData.date !== undefined) updatePayload.date = updatedData.date;
       if (updatedData.slots !== undefined) updatePayload.slots = updatedData.slots;
       if (updatedData.courtId !== undefined) updatePayload.courtId = updatedData.courtId;
       if (updatedData.courtName !== undefined) updatePayload.courtName = updatedData.courtName;
-      if (updatedData.status !== undefined) updatePayload.status = updatedData.status;
+      if (updatedData.status !== undefined) {
+        updatePayload.status = updatedData.status;
+        updatePayload.paymentStatus =
+          updatedData.status === 'approved'
+            ? 'paid'
+            : updatedData.status === 'cancelled'
+            ? 'failed'
+            : 'pending_verification';
+      }
 
       await syncBookingUpdateToCloudAndStorage(targetBooking, updatePayload);
 
@@ -3802,7 +3900,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
           if (isSuperAdmin && !myActiveCompany) return loadedCourts;
           return [];
         })();
-        const ownedCourtIds = scopedAdminCourts.map(c => c.id);
+        void scopedAdminCourts;
 
         // 3. Process Bookings (Single fetch reused for bookings and OpenPlay registrations!)
         let localBookingsList: Booking[] = [];
@@ -3822,20 +3920,6 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         }
 
         let loadedBookings: Booking[] = mergeAndDeduplicateBookings(cloudBookingDocs, localBookingsList);
-        if (!isSuperAdmin) {
-          if (ownedCourtIds.length > 0) {
-            loadedBookings = loadedBookings.filter(b => {
-              const isOwnedCourt = ownedCourtIds.includes(b.courtId);
-              const isOwnedByUid = b.courtOwnerId && b.courtOwnerId === currentUserUid;
-              const isOwnedByEmail = b.ownerEmail && currentUserEmail && b.ownerEmail.toLowerCase() === currentUserEmail.toLowerCase();
-              const isOwnedByInviter = (user as any)?.invitedBy && b.ownerEmail && b.ownerEmail.toLowerCase() === (user as any).invitedBy.toLowerCase();
-              const isOwnedByCompanyName = myActiveCompany?.name && b.ownerCompanyName && b.ownerCompanyName.toLowerCase() === myActiveCompany.name.toLowerCase();
-              const isOwnedByCompanyId = myActiveCompany?.id && (b as any).companyId && (b as any).companyId === myActiveCompany.id;
-              const isUserCompanyMatch = (user as any)?.companyName && b.ownerCompanyName && b.ownerCompanyName.toLowerCase() === (user as any).companyName.toLowerCase();
-              return isOwnedCourt || isOwnedByUid || isOwnedByEmail || isOwnedByInviter || isOwnedByCompanyName || isOwnedByCompanyId || isUserCompanyMatch;
-            });
-          }
-        }
         loadedBookings.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
         setBookings(loadedBookings);
 
@@ -3883,6 +3967,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               regMap.delete(docId);
             } else {
               const existing = regMap.get(docId);
+              const resolvedPayStatus = b.paymentStatus || (b.status === 'approved' ? 'paid' : 'pending_verification');
+              const resolvedRegStatus = b.status || (b.paymentStatus === 'paid' ? 'approved' : 'pending');
               regMap.set(docId, {
                 id: docId,
                 eventId: b.openPlayEventId,
@@ -3897,8 +3983,9 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
                 guestNames: b.guestNames || [],
                 guestEmails: b.guestEmails || [],
                 gcashReferenceNumber: b.gcashReferenceNumber,
-                paymentStatus: b.paymentStatus || 'paid',
-                status: b.status || 'approved',
+                receiptImageUrl: b.receiptImageUrl || existing?.receiptImageUrl,
+                paymentStatus: resolvedPayStatus,
+                status: resolvedRegStatus,
                 createdAt: b.createdAt || new Date().toISOString(),
                 isAddGuestOnly: b.isAddGuestOnly === true,
                 primaryPlayerName: b.primaryPlayerName || b.userName || b.user?.name,
@@ -4292,6 +4379,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     let unsubscribeBookings: (() => void) | null = null;
     let unsubscribeCompanies: (() => void) | null = null;
     let unsubscribeOpenPlayEvents: (() => void) | null = null;
+    let unsubscribeOpenPlayRegistrations: (() => void) | null = null;
 
     if (isFirebaseConfigured && db) {
       try {
@@ -4312,33 +4400,115 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
             cloudBookingDocs.push({ docId: docSnap.id, data: docSnap.data() as Booking });
           });
 
-          let loadedBookings: Booking[] = mergeAndDeduplicateBookings(cloudBookingDocs, localBookingsList);
-
-          // 3. Filter for active venue host using current refs
-          if (!isSuperAdminRef.current) {
-            const ownedCourtIds = courtsRef.current.map((c) => c.id);
-            loadedBookings = loadedBookings.filter((b) => {
-              const isOwnedCourt = ownedCourtIds.includes(b.courtId);
-              const isOwnedByUid = b.courtOwnerId && b.courtOwnerId === currentUserUidRef.current;
-              const isOwnedByEmail = b.ownerEmail && currentUserEmailRef.current && b.ownerEmail.toLowerCase() === currentUserEmailRef.current.toLowerCase();
-              const isOwnedByCompanyName = myCompanyRef.current?.name && b.ownerCompanyName && b.ownerCompanyName.toLowerCase() === myCompanyRef.current.name.toLowerCase();
-              const isOwnedByCompanyId = myCompanyRef.current?.id && (b as any).companyId && (b as any).companyId === myCompanyRef.current.id;
-              const isUserCompanyMatch = (userRef.current as any)?.companyName && b.ownerCompanyName && b.ownerCompanyName.toLowerCase() === (userRef.current as any).companyName.toLowerCase();
-              return isOwnedCourt || isOwnedByUid || isOwnedByEmail || isOwnedByCompanyName || isOwnedByCompanyId || isUserCompanyMatch;
-            });
-          }
-
+          const loadedBookings: Booking[] = mergeAndDeduplicateBookings(cloudBookingDocs, localBookingsList);
           loadedBookings.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-          // Cap stored bookings to 300 max items in memory
-          if (loadedBookings.length > 300) {
-            loadedBookings = loadedBookings.slice(0, 300);
-          }
           setBookings(loadedBookings);
+
+          // Also keep openPlayRegistrations in sync with real-time Open Play booking updates
+          setOpenPlayRegistrations((prevRegs) => {
+            const regMap = new Map<string, OpenPlayRegistration>();
+            prevRegs.forEach((r) => {
+              if (r.id) regMap.set(r.id, r);
+            });
+            cloudBookingDocs.forEach(({ docId, data: b }: any) => {
+              if ((b.type === 'open_play' || b.type === 'openplay' || b.openPlayEventId) && b.openPlayEventId) {
+                if (b.status === 'cancelled') {
+                  regMap.delete(docId);
+                } else {
+                  const existing = regMap.get(docId);
+                  const resolvedPayStatus = b.paymentStatus || (b.status === 'approved' ? 'paid' : 'pending_verification');
+                  const resolvedRegStatus = b.status || (b.paymentStatus === 'paid' ? 'approved' : 'pending');
+                  regMap.set(docId, {
+                    ...existing,
+                    id: docId,
+                    eventId: b.openPlayEventId,
+                    eventTitle: b.openPlayTitle || b.courtName || existing?.eventTitle,
+                    playerUid: b.userId || b.user?.uid || existing?.playerUid || '',
+                    playerName: b.user?.name || b.userName || existing?.playerName || 'Player',
+                    playerEmail: b.user?.email || b.userEmail || existing?.playerEmail || '',
+                    playerPhone: b.userPhone || existing?.playerPhone,
+                    playerCount: b.playerCount || existing?.playerCount || 1,
+                    guestCount: b.guestCount ?? (b.guests?.length || existing?.guestCount || 0),
+                    guests: (Array.isArray(b.guests) && b.guests.length > 0) ? b.guests : (existing?.guests || []),
+                    guestNames: (Array.isArray(b.guestNames) && b.guestNames.length > 0) ? b.guestNames : (existing?.guestNames || []),
+                    guestEmails: (Array.isArray(b.guestEmails) && b.guestEmails.length > 0) ? b.guestEmails : (existing?.guestEmails || []),
+                    gcashReferenceNumber: b.gcashReferenceNumber || existing?.gcashReferenceNumber,
+                    receiptImageUrl: b.receiptImageUrl || existing?.receiptImageUrl,
+                    paymentStatus: resolvedPayStatus,
+                    status: resolvedRegStatus,
+                    createdAt: b.createdAt || existing?.createdAt || new Date().toISOString(),
+                    isAddGuestOnly: b.isAddGuestOnly === true || existing?.isAddGuestOnly === true,
+                    primaryPlayerName: b.primaryPlayerName || b.userName || b.user?.name || existing?.primaryPlayerName,
+                    primaryPlayerEmail: b.primaryPlayerEmail || b.userEmail || b.user?.email || existing?.primaryPlayerEmail,
+                    duprId: b.duprId || b.user?.duprId || existing?.duprId || '',
+                    adminDuprId: b.adminDuprId || existing?.adminDuprId || '',
+                    duprRating: b.duprRating || b.user?.duprRating || existing?.duprRating || '',
+                    adminDuprRating: b.adminDuprRating || existing?.adminDuprRating || '',
+                  } as OpenPlayRegistration);
+                }
+              }
+            });
+            const mergedList = Array.from(regMap.values());
+            try {
+              localStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(mergedList));
+              sessionStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(mergedList));
+            } catch (e) {}
+            return mergedList;
+          });
         }, (err) => {
           console.warn('Real-time bookings subscription error:', err);
         });
       } catch (err) {
         console.warn('Failed to initialize real-time bookings listener:', err);
+      }
+
+      try {
+        unsubscribeOpenPlayRegistrations = onSnapshot(collection(db!, 'openplay_registrations'), (snapshot) => {
+          if (document.hidden) return;
+          setOpenPlayRegistrations((prevRegs) => {
+            const regMap = new Map<string, OpenPlayRegistration>();
+            prevRegs.forEach((r) => {
+              if (r.id) regMap.set(r.id, r);
+            });
+            snapshot.forEach((dSnap) => {
+              const rData = dSnap.data();
+              if (rData.status === 'cancelled') {
+                regMap.delete(dSnap.id);
+              } else {
+                const existing = regMap.get(dSnap.id);
+                if (existing) {
+                  regMap.set(dSnap.id, {
+                    ...existing,
+                    ...rData,
+                    id: dSnap.id,
+                    eventId: rData.eventId || rData.openPlayEventId || existing.eventId,
+                    guests: (Array.isArray(rData.guests) && rData.guests.length > 0) ? rData.guests : (existing.guests || []),
+                    adminDuprId: rData.adminDuprId || existing.adminDuprId || '',
+                    adminDuprRating: rData.adminDuprRating || existing.adminDuprRating || '',
+                    duprId: rData.duprId || existing.duprId || '',
+                    duprRating: rData.duprRating || existing.duprRating || '',
+                  });
+                } else {
+                  regMap.set(dSnap.id, {
+                    id: dSnap.id,
+                    ...rData,
+                    eventId: rData.eventId || rData.openPlayEventId,
+                  } as OpenPlayRegistration);
+                }
+              }
+            });
+            const mergedList = Array.from(regMap.values());
+            try {
+              localStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(mergedList));
+              sessionStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(mergedList));
+            } catch (e) {}
+            return mergedList;
+          });
+        }, (err) => {
+          console.warn('Real-time openplay_registrations listener error:', err);
+        });
+      } catch (err) {
+        console.warn('Failed to initialize real-time openplay_registrations listener:', err);
       }
 
       try {
@@ -4409,6 +4579,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       if (unsubscribeBookings) unsubscribeBookings();
       if (unsubscribeCompanies) unsubscribeCompanies();
       if (unsubscribeOpenPlayEvents) unsubscribeOpenPlayEvents();
+      if (unsubscribeOpenPlayRegistrations) unsubscribeOpenPlayRegistrations();
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('picklepoint_company_updated', handleCompanyUpdate);
     };
@@ -7380,10 +7551,13 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
   const isBookingInTargetCompany = (b: Booking) => {
     if (isSuperAdmin && !targetScopedCompany) return true;
     if (!targetScopedCompany) return false;
+    const targetEventId = b.openPlayEventId || ((b.type === 'open_play' || b.type === 'openplay') ? b.courtId : '');
+    if (targetEventId && effectiveAdminMatrixEvents.some((e) => e.id === targetEventId)) return true;
     if (b.companyId && b.companyId === targetScopedCompany.id) return true;
     if (effectiveAdminCourtIds.has(b.courtId)) return true;
-    if (b.openPlayEventId && effectiveAdminMatrixEvents.some((e) => e.id === b.openPlayEventId)) return true;
     if (b.courtName && effectiveAdminCourts.some((c) => c.name.toLowerCase() === b.courtName?.toLowerCase())) return true;
+    if (b.courtName && effectiveAdminMatrixEvents.some((e) => e.title?.toLowerCase() === b.courtName?.toLowerCase())) return true;
+    if (b.openPlayTitle && effectiveAdminMatrixEvents.some((e) => e.title?.toLowerCase() === b.openPlayTitle?.toLowerCase())) return true;
     if (b.ownerCompanyName && targetScopedCompany.name && b.ownerCompanyName.toLowerCase() === targetScopedCompany.name.toLowerCase()) return true;
     if (b.ownerEmail && targetScopedCompany.clientAdminEmail && b.ownerEmail.toLowerCase() === targetScopedCompany.clientAdminEmail.toLowerCase()) return true;
     if (currentUserEmail && b.ownerEmail && b.ownerEmail.toLowerCase() === currentUserEmail.toLowerCase()) return true;
@@ -7391,8 +7565,84 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     return false;
   };
 
-  // 3. Scoped Bookings & Checkouts
-  const effectiveAdminBookings = bookings.filter(isBookingInTargetCompany);
+  // 3. Scoped Bookings & Checkouts (including any standalone openplay_registrations not yet in bookings)
+  const effectiveAdminBookings = useMemo(() => {
+    const filteredBookings = bookings.filter(isBookingInTargetCompany);
+    const existingIds = new Set<string>();
+    filteredBookings.forEach((b) => {
+      if (b.id) existingIds.add(b.id);
+      if (b.bookingReference) existingIds.add(b.bookingReference);
+      if (b.bookingId) existingIds.add(b.bookingId);
+      if ((b as any).firestoreDocId) existingIds.add((b as any).firestoreDocId);
+    });
+
+    const synthesizedFromRegs: Booking[] = [];
+    effectiveAdminOpenPlayRegistrations.forEach((r) => {
+      if (!r || !r.id || r.status === 'waitlisted' || r.paymentStatus === 'waitlisted') return;
+      const regRef = (r as any).bookingReference || r.id;
+      if (existingIds.has(r.id) || existingIds.has(regRef)) return;
+
+      const matchedEv = openPlayEvents.find((e) => e.id === r.eventId);
+      const feePerPlayer = (r as any).registrationFee ?? matchedEv?.registrationFee ?? 0;
+      const spots = r.playerCount || 1;
+      const totalCost = (r as any).totalCost ?? (feePerPlayer * spots);
+      const resolvedPayStatus = (r.paymentStatus as any) || (r.status === 'approved' ? 'paid' : 'pending_verification');
+      const resolvedBookStatus = (r.status === 'approved' ? 'approved' : r.status === 'cancelled' ? 'cancelled' : 'pending') as Booking['status'];
+
+      synthesizedFromRegs.push({
+        id: r.id,
+        bookingId: regRef,
+        bookingReference: regRef,
+        type: 'open_play',
+        openPlayEventId: r.eventId,
+        openPlayTitle: r.eventTitle || matchedEv?.title || 'Open Play Session',
+        courtId: r.eventId,
+        courtName: r.eventTitle || matchedEv?.title || 'Open Play Session',
+        companyId: (r as any).companyId || matchedEv?.companyId || targetScopedCompany?.id || '',
+        ownerCompanyName: (r as any).companyName || (r as any).ownerCompanyName || matchedEv?.companyName || targetScopedCompany?.name || '',
+        date: (r as any).eventDate || (r as any).date || matchedEv?.eventDate || '',
+        slots: (r as any).slots || (matchedEv ? [`${matchedEv.startTime} - ${matchedEv.endTime}`] : []),
+        totalCost,
+        status: resolvedBookStatus,
+        paymentMethod: (r as any).paymentMethod || 'gcash',
+        paymentStatus: resolvedPayStatus,
+        gcashReferenceNumber: r.gcashReferenceNumber || '',
+        receiptImageUrl: r.receiptImageUrl || '',
+        userName: r.playerName || (r as any).userName || 'Player',
+        userEmail: r.playerEmail || (r as any).userEmail || '',
+        userPhone: r.playerPhone || (r as any).userPhone || '',
+        duprId: r.duprId || '',
+        playerCount: spots,
+        guestCount: r.guestCount || (r.guests?.length || 0),
+        guests: r.guests || [],
+        guestNames: r.guestNames || [],
+        guestEmails: r.guestEmails || [],
+        user: {
+          name: r.playerName || (r as any).userName || 'Player',
+          email: r.playerEmail || (r as any).userEmail || '',
+          phone: r.playerPhone || (r as any).userPhone || '',
+          uid: r.playerUid || (r as any).userId || '',
+        },
+        createdAt: r.createdAt || new Date().toISOString(),
+      } as Booking);
+      existingIds.add(r.id);
+    });
+
+    return [...filteredBookings, ...synthesizedFromRegs].sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+  }, [
+    bookings,
+    effectiveAdminOpenPlayRegistrations,
+    openPlayEvents,
+    isSuperAdmin,
+    targetScopedCompany,
+    effectiveAdminCourtIds,
+    effectiveAdminMatrixEvents,
+    effectiveAdminCourts,
+    currentUserEmail,
+    currentUserUid,
+  ]);
 
   // 3b. Scoped Booking Metrics & Filtered List
   const effectiveApprovedBookings = effectiveAdminBookings.filter((b) => b.status === 'approved');
@@ -7426,7 +7676,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       b.courtName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (b.openPlayTitle && b.openPlayTitle.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    const isOpenPlay = b.type === 'openplay' || !!b.openPlayEventId || !!(b as any).isOpenPlay;
+    const isOpenPlay = b.type === 'openplay' || b.type === 'open_play' || !!b.openPlayEventId || !!(b as any).isOpenPlay;
     const matchesCategory =
       checkoutCategoryFilter === 'all'
         ? true
@@ -7435,7 +7685,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         : !isOpenPlay;
 
     const isPending = b.paymentStatus === 'pending_verification' || b.paymentStatus === 'pending' || b.status === 'pending';
-    const isPaid = b.paymentStatus === 'paid' || b.paymentStatus === 'completed' || b.status === 'approved';
+    const isPaid = !isPending && (b.paymentStatus === 'paid' || b.paymentStatus === 'completed' || b.status === 'approved');
 
     const matchesStatus =
       checkoutStatusFilter === 'all'
@@ -7793,6 +8043,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               openPlayEvents={effectiveAdminOpenPlayEvents}
               myCompany={targetSuperAdminComp || currentCompany}
               companies={companies}
+              users={users}
               isSuperAdmin={isSuperAdmin}
               selectedCompanyFilter={selectedSuperAdminCompanyId}
               onSelectCompanyFilter={setSelectedSuperAdminCompanyId}
@@ -14345,6 +14596,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         openPlayEvents={openPlayEvents}
         myCompany={myCompany}
         companies={companies}
+        users={users}
         onSaveBooking={handleCreateManualBooking}
         isSubmitting={isSubmittingManualBooking}
         initialCourtId={manualBookingInitialParams?.courtId}

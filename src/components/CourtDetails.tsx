@@ -28,6 +28,7 @@ interface RentalItem {
 }
 
 interface HostDetails {
+  companyId?: string;
   name: string;
   role: string;
   email: string;
@@ -298,13 +299,13 @@ export default function CourtDetails({ courtId, initialSelectedDate, setView, us
               const courtOwnerEmail = court.ownerEmail ? court.ownerEmail.toLowerCase() : null;
 
               matchedCompany =
+                (court.companyId && compList.find((c: any) => c.id === court.companyId)) ||
                 (ownerCompName && compList.find((c: any) => c.name?.toLowerCase() === ownerCompName)) ||
                 (matchedUser?.companyId && compList.find((c: any) => c.id === matchedUser.companyId)) ||
                 (matchedUser?.email && compList.find((c: any) => c.clientAdminEmail?.toLowerCase() === matchedUser.email.toLowerCase() && !isStub(c))) ||
                 (courtOwnerEmail && compList.find((c: any) => c.clientAdminEmail?.toLowerCase() === courtOwnerEmail && !isStub(c))) ||
                 (ownerId && compList.find((c: any) => (c.id === ownerId || c.clientAdminEmail?.toLowerCase() === ownerId.toLowerCase()) && !isStub(c))) ||
-                compList.find((c: any) => !isStub(c)) ||
-                compList[0];
+                null;
             } catch (e) {}
           }
         }
@@ -323,13 +324,12 @@ export default function CourtDetails({ courtId, initialSelectedDate, setView, us
         }
         if (!matchedCompany) {
           matchedCompany =
-            (ownerCompNameLocal && localComps.find(c => c.name?.toLowerCase() === ownerCompNameLocal)) ||
             (court.companyId && localComps.find(c => c.id === court.companyId)) ||
+            (ownerCompNameLocal && localComps.find(c => c.name?.toLowerCase() === ownerCompNameLocal)) ||
             (matchedUser?.companyId && localComps.find(c => c.id === matchedUser.companyId)) ||
             (matchedUser?.email && localComps.find(c => c.clientAdminEmail?.toLowerCase() === matchedUser.email.toLowerCase() && !isStubLocal(c))) ||
             (courtOwnerEmailLocal && localComps.find(c => c.clientAdminEmail?.toLowerCase() === courtOwnerEmailLocal && !isStubLocal(c))) ||
-            localComps.find(c => !isStubLocal(c)) ||
-            localComps[0];
+            null;
         }
 
         // Construct Host Details
@@ -360,6 +360,7 @@ export default function CourtDetails({ courtId, initialSelectedDate, setView, us
         const description = `Verified court host managing ${court.name}. Dedicated to maintaining high-performance surfaces, night lighting, and seamless reservations for pickleball players.`;
 
         setHostDetails({
+          companyId: matchedCompany?.id || court.companyId || matchedUser?.companyId || '',
           name: hostName,
           role: hostRole,
           email: hostEmail,
@@ -632,13 +633,18 @@ export default function CourtDetails({ courtId, initialSelectedDate, setView, us
         (!dataCourtId && !dataCourtName && venueCourts.length <= 1);
 
       if (isTargetCourt) {
+        const isPending =
+          data.status === 'pending' ||
+          data.paymentStatus === 'pending_verification' ||
+          data.paymentStatus === 'pending';
         const isApproved =
-          data.status === 'approved' ||
-          data.status === 'confirmed' ||
-          data.status === 'completed' ||
-          data.status === 'active' ||
-          data.paymentStatus === 'paid' ||
-          data.paymentStatus === 'approved';
+          !isPending &&
+          (data.status === 'approved' ||
+            data.status === 'confirmed' ||
+            data.status === 'completed' ||
+            data.status === 'active' ||
+            data.paymentStatus === 'paid' ||
+            data.paymentStatus === 'approved');
 
         if (isApproved) {
           approvedList.push(...slots);

@@ -779,7 +779,7 @@ Thank you!`;
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-black text-white text-sm sm:text-base tracking-tight truncate">{bName}</span>
                             {/* Category Badge */}
-                            {booking.type === 'openplay' || booking.openPlayEventId || (booking as any).isOpenPlay ? (
+                            {booking.type === 'openplay' || booking.type === 'open_play' || booking.openPlayEventId || (booking as any).isOpenPlay ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-brand-lime/10 border border-brand-lime/30 text-brand-lime shrink-0">
                                 <Trophy className="w-2.5 h-2.5 text-brand-lime" /> Open Play
                               </span>
@@ -1356,7 +1356,7 @@ Thank you!`;
                                 {booking.userPhone && (
                                   <div className="text-xs text-slate-400 font-mono mt-0.5">{booking.userPhone}</div>
                                 )}
-                                {!(booking.type === 'openplay' || booking.openPlayEventId || (booking as any).isOpenPlay) && booking.guests && booking.guests.length > 0 && (
+                                {!(booking.type === 'openplay' || booking.type === 'open_play' || booking.openPlayEventId || (booking as any).isOpenPlay) && booking.guests && booking.guests.length > 0 && (
                                   <div className="text-[11px] text-brand-lime font-semibold mt-1">
                                     +{booking.guests.length} {booking.guests.length === 1 ? 'Guest' : 'Guests'}: {booking.guests.map((g) => g.name || g.email).filter(Boolean).join(', ')}
                                   </div>
@@ -1368,7 +1368,7 @@ Thank you!`;
                           {/* Category / Type */}
                           <td className="py-4.5 px-6">
                             <div className="flex flex-col items-start gap-1">
-                              {booking.type === 'openplay' || booking.openPlayEventId || (booking as any).isOpenPlay ? (
+                              {booking.type === 'openplay' || booking.type === 'open_play' || booking.openPlayEventId || (booking as any).isOpenPlay ? (
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-brand-lime/10 border border-brand-lime/30 text-brand-lime shadow-sm">
                                   <Trophy className="w-3 h-3 text-brand-lime shrink-0" />
                                   <span>OP</span>

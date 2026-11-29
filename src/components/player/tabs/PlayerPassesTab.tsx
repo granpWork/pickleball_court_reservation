@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { QrCode, ShieldCheck, Copy, Check } from 'lucide-react';
+import { QrCode, ShieldCheck, Copy, Check, Hourglass } from 'lucide-react';
 
 interface Booking {
   id: string;
@@ -77,6 +77,7 @@ export const PlayerPassesTab: React.FC<PlayerPassesTabProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {activeBookings.map((b) => {
             const passCode = b.bookingId || b.id;
+            const isPending = b.status === 'pending' || b.paymentStatus === 'pending_verification' || b.paymentStatus === 'pending';
             const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
               passCode
             )}&color=a6e224&bgcolor=090d16`;
@@ -84,32 +85,54 @@ export const PlayerPassesTab: React.FC<PlayerPassesTabProps> = ({
             return (
               <div
                 key={b.id}
-                className="glass-panel border border-emerald-500/30 bg-gradient-to-b from-slate-900 via-slate-950 to-[#07090e] rounded-3xl p-6 shadow-2xl space-y-5 text-center relative overflow-hidden group hover:border-emerald-400/60 transition-all"
+                className={`glass-panel border bg-gradient-to-b from-slate-900 via-slate-950 to-[#07090e] rounded-3xl p-6 shadow-2xl space-y-5 text-center relative overflow-hidden group transition-all ${
+                  isPending
+                    ? 'border-amber-500/30 hover:border-amber-400/60'
+                    : 'border-emerald-500/30 hover:border-emerald-400/60'
+                }`}
               >
                 {/* Pass Header */}
                 <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-3">
                   <div className="text-left">
-                    <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest block">
-                      OFFICIAL MATCH PASS
+                    <span className={`text-[10px] font-black uppercase tracking-widest block ${
+                      isPending ? 'text-amber-400' : 'text-emerald-400'
+                    }`}>
+                      {isPending ? 'PENDING HOST VERIFICATION' : 'OFFICIAL MATCH PASS'}
                     </span>
                     <h4 className="text-base font-extrabold text-white truncate max-w-[180px]">
                       {b.courtName}
                     </h4>
                   </div>
-                  <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                  {isPending ? (
+                    <Hourglass className="w-5 h-5 text-amber-400 shrink-0 animate-pulse" />
+                  ) : (
+                    <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0" />
+                  )}
                 </div>
 
-                {/* QR Code Container */}
-                <div className="p-4 rounded-2xl bg-[#090d16] border border-slate-800 inline-block mx-auto shadow-inner relative group/qr">
-                  <img
-                    src={qrApiUrl}
-                    alt={`QR Pass for ${b.courtName}`}
-                    className="w-44 h-44 object-contain rounded-xl mx-auto"
-                  />
-                  <div className="mt-2 text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">
-                    SCAN AT ENTRANCE
+                {/* QR Code Container or Pending Review Notice */}
+                {isPending ? (
+                  <div className="p-6 rounded-2xl bg-[#090d16] border border-dashed border-amber-500/30 mx-auto shadow-inner flex flex-col items-center justify-center space-y-2 min-h-[208px]">
+                    <Hourglass className="w-10 h-10 text-amber-400 animate-pulse" />
+                    <div className="text-xs font-extrabold text-amber-300 uppercase tracking-wider">
+                      Payment Under Review
+                    </div>
+                    <p className="text-[11px] text-slate-400 max-w-[200px] leading-relaxed">
+                      Once the venue administrator approves your GCash receipt, your entry QR code will activate automatically.
+                    </p>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-4 rounded-2xl bg-[#090d16] border border-slate-800 inline-block mx-auto shadow-inner relative group/qr">
+                    <img
+                      src={qrApiUrl}
+                      alt={`QR Pass for ${b.courtName}`}
+                      className="w-44 h-44 object-contain rounded-xl mx-auto"
+                    />
+                    <div className="mt-2 text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider">
+                      SCAN AT ENTRANCE
+                    </div>
+                  </div>
+                )}
 
                 {/* Pass Details */}
                 <div className="space-y-1.5 text-xs text-left bg-slate-950/80 p-3 rounded-2xl border border-slate-800/80">
