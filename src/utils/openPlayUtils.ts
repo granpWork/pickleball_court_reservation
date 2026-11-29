@@ -230,12 +230,19 @@ export const normalizeOpenPlayEvent = (id: string, data: any): OpenPlayEvent => 
   const eventDate = data.eventDate || data.date || data.startDate || data.event_date || data.scheduleDate || data.day || '';
   const endTime = data.endTime || '21:00';
   const isPast = isEventExpired(eventDate, endTime);
+  const isExplicitlyReopened = Boolean(
+    data.isReopened === true ||
+      (data.isReopened !== false &&
+        data.reopenedAt &&
+        (!data.concludedAt || String(data.reopenedAt) > String(data.concludedAt)))
+  );
 
-  let effectiveStatus: 'draft' | 'active' | 'completed' | 'cancelled' | 'expired' = data.status || (isPast ? 'expired' : 'active');
-  if (isPast && effectiveStatus === 'active') {
+  let effectiveStatus: 'draft' | 'active' | 'completed' | 'cancelled' | 'expired' =
+    data.status || (isPast && !isExplicitlyReopened ? 'expired' : 'active');
+  if (isPast && effectiveStatus === 'active' && !isExplicitlyReopened) {
     effectiveStatus = 'expired';
-  } else if (!isPast && effectiveStatus === 'expired') {
-    effectiveStatus = data.status || 'active';
+  } else if ((!isPast || isExplicitlyReopened) && effectiveStatus === 'expired') {
+    effectiveStatus = isExplicitlyReopened ? 'active' : data.status || 'active';
   }
 
   const rawMax = data?.maxParticipants ?? data?.maxPlayers ?? data?.capacity ?? data?.max_participants;
@@ -279,5 +286,8 @@ export const normalizeOpenPlayEvent = (id: string, data: any): OpenPlayEvent => 
     matrixFormat: data.matrixFormat || data.matrix_format || undefined,
     roundTitles: data.roundTitles || undefined,
     rosterPool: Array.isArray(data.rosterPool) ? data.rosterPool : undefined,
+    isReopened: isExplicitlyReopened,
+    reopenedAt: data.reopenedAt || undefined,
+    concludedAt: data.concludedAt || undefined,
   };
 };

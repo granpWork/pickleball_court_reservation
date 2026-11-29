@@ -203,15 +203,66 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
 
   // Session status state (concluded / completed / active)
   const [eventStatus, setEventStatus] = useState<string>(event.status || 'active');
+  const [isReopenedOverride, setIsReopenedOverride] = useState<boolean>(() => {
+    try {
+      const savedOverride = localStorage.getItem(`picklepoint_openplay_reopened_${event.id}`);
+      if (savedOverride !== null) return savedOverride === 'true';
+    } catch (e) {}
+    return Boolean(
+      event.isReopened === true ||
+        (event.isReopened !== false &&
+          event.reopenedAt &&
+          (!event.concludedAt || String(event.reopenedAt) > String(event.concludedAt)))
+    );
+  });
   const [isConcludeModalOpen, setIsConcludeModalOpen] = useState<boolean>(false);
   const [isConcluding, setIsConcluding] = useState<boolean>(false);
 
+  // Sync status and reopened override if the event prop changes
+  useEffect(() => {
+    let localReopened: boolean | null = null;
+    try {
+      const savedOverride = localStorage.getItem(`picklepoint_openplay_reopened_${event.id}`);
+      if (savedOverride !== null) localReopened = savedOverride === 'true';
+    } catch (e) {}
+
+    const propReopened = Boolean(
+      event.isReopened === true ||
+        (event.isReopened !== false &&
+          event.reopenedAt &&
+          (!event.concludedAt || String(event.reopenedAt) > String(event.concludedAt)))
+    );
+    const effectiveReopened = localReopened !== null ? localReopened : propReopened;
+    setIsReopenedOverride(effectiveReopened);
+    if (effectiveReopened && (event.status === 'expired' || event.status === 'active')) {
+      setEventStatus('active');
+    } else if (event.status) {
+      setEventStatus(event.status);
+    }
+  }, [event.id, event.status, event.isReopened, event.reopenedAt, event.concludedAt]);
+
   const isConcluded =
     eventStatus === 'completed' ||
-    eventStatus === 'expired' ||
-    isEventExpired(event.eventDate, event.endTime);
+    (!isReopenedOverride &&
+      (eventStatus === 'expired' || isEventExpired(event.eventDate, event.endTime)));
 
   const isEffectiveReadOnly = isConcluded || isSuperAdmin;
+
+  const updateLocalEventStatusCache = (updates: Record<string, any>) => {
+    ['picklepoint_match_matrices', 'picklepoint_openplay_events'].forEach((key) => {
+      ['localStorage', 'sessionStorage'].forEach((st) => {
+        try {
+          const storage = st === 'localStorage' ? localStorage : sessionStorage;
+          const raw = storage.getItem(key);
+          if (!raw) return;
+          const list = JSON.parse(raw);
+          if (!Array.isArray(list)) return;
+          const updated = list.map((ev: any) => (ev && ev.id === event.id ? { ...ev, ...updates } : ev));
+          storage.setItem(key, JSON.stringify(updated));
+        } catch (e) {}
+      });
+    });
+  };
 
   const handleConcludeSession = async (options: { markUnfinishedCompleted: boolean }) => {
     setIsConcluding(true);
@@ -231,17 +282,22 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
         persistMatches(updatedMatches);
       }
 
+      const statusPayload = {
+        status: 'completed',
+        concludedAt: nowIso,
+        isReopened: false,
+      };
+
       if (isFirebaseConfigured && db && event.id) {
-        await setDoc(
-          doc(db, 'openplay_events', event.id),
-          {
-            status: 'completed',
-            concludedAt: nowIso,
-          },
-          { merge: true }
-        );
+        await setDoc(doc(db, 'openplay_events', event.id), statusPayload, { merge: true });
       }
 
+      try {
+        localStorage.setItem(`picklepoint_openplay_reopened_${event.id}`, 'false');
+      } catch (e) {}
+      updateLocalEventStatusCache(statusPayload);
+
+      setIsReopenedOverride(false);
       setEventStatus('completed');
       setIsConcludeModalOpen(false);
       showToast('🏁 Open Play Session has been concluded and set to read-only.');
@@ -261,16 +317,22 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
 
     try {
       const nowIso = new Date().toISOString();
+      const statusPayload = {
+        status: 'active',
+        reopenedAt: nowIso,
+        isReopened: true,
+      };
+
       if (isFirebaseConfigured && db && event.id) {
-        await setDoc(
-          doc(db, 'openplay_events', event.id),
-          {
-            status: 'active',
-            reopenedAt: nowIso,
-          },
-          { merge: true }
-        );
+        await setDoc(doc(db, 'openplay_events', event.id), statusPayload, { merge: true });
       }
+
+      try {
+        localStorage.setItem(`picklepoint_openplay_reopened_${event.id}`, 'true');
+      } catch (e) {}
+      updateLocalEventStatusCache(statusPayload);
+
+      setIsReopenedOverride(true);
       setEventStatus('active');
       showToast('🔓 Session reopened. Match editing and auto-generation are now active.');
     } catch (err: any) {
@@ -3881,14 +3943,16 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleReopenSession}
-                  className="w-full md:w-auto px-4 py-2 rounded-xl bg-amber-500/20 border border-amber-500/50 hover:bg-amber-500 hover:text-dark-bg text-amber-300 font-extrabold text-xs inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
-                >
-                  <Unlock className="w-3.5 h-3.5" />
-                  Reopen Session
-                </button>
+                {!isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={handleReopenSession}
+                    className="w-full md:w-auto px-4 py-2 rounded-xl bg-amber-500/20 border border-amber-500/50 hover:bg-amber-500 hover:text-dark-bg text-amber-300 font-extrabold text-xs inline-flex items-center justify-center gap-2 cursor-pointer transition-all shrink-0"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    Reopen Session
+                  </button>
+                )}
               </div>
             )}
 

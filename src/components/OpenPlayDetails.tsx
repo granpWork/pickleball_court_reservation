@@ -100,6 +100,9 @@ export interface OpenPlayEvent {
   roundTitles?: Record<number, string>;
   lockedPartners?: Record<string, string>;
   rosterPool?: any[];
+  isReopened?: boolean;
+  reopenedAt?: string;
+  concludedAt?: string;
 }
 
 export interface AssignedCourtInfo {
