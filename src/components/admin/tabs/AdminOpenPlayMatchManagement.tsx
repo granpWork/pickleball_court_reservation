@@ -707,6 +707,99 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
     );
   };
 
+  const handleGenerateMatchInRound = (targetRoundNum: number) => {
+    let onlyCheckedIn = true;
+    try {
+      const saved = localStorage.getItem('picklepoint_openplay_only_checkedin');
+      if (saved !== null) {
+        onlyCheckedIn = saved === 'true';
+      }
+    } catch (e) {}
+
+    const activeFromPool = rosterPool.filter((p) => p.status === 'active');
+    const presentPlayers = activeFromPool.filter((p) => p.isPresent || p.attendanceStatus === 'present');
+    const candidatePlayers = onlyCheckedIn ? presentPlayers : activeFromPool;
+
+    const existingRoundMatches = matches.filter((m) => m.round === targetRoundNum);
+    const roundPlayerIds = new Set<string>();
+    existingRoundMatches.forEach((m) => {
+      m.teamRed.players.forEach((p) => roundPlayerIds.add(p.id));
+      m.teamBlue.players.forEach((p) => roundPlayerIds.add(p.id));
+    });
+
+    const restingCandidates = candidatePlayers.filter((p) => !roundPlayerIds.has(p.id));
+    const gameType: 'doubles' | 'singles' = 'doubles';
+    const playersPerMatch = gameType === 'doubles' ? 4 : 2;
+
+    if (restingCandidates.length < playersPerMatch) {
+      showToast(
+        `⚠️ Need at least ${playersPerMatch} resting players in Round ${targetRoundNum} to generate a match (currently ${restingCandidates.length}).`
+      );
+      return;
+    }
+
+    const courtsToUse = assignedCourts.length > 0 ? assignedCourts : ['Court 1'];
+    const priorMatches = matches.filter((m) => m.round < targetRoundNum);
+    const isDupr = Boolean(event.isDupr);
+
+    const genOptions = {
+      eventId: event.id,
+      rosterPool: restingCandidates,
+      assignedCourts: courtsToUse,
+      totalRounds: 1,
+      targetPoints: 11,
+      gameType,
+      existingMatches: priorMatches,
+      startingRound: targetRoundNum,
+      allowOverflowMatch: false,
+      lockedPartners,
+    };
+
+    const result = isDupr
+      ? generateSmartDuprMatches(genOptions)
+      : generateUniquePartnerMatches(genOptions);
+
+    if (!result.matches || result.matches.length === 0) {
+      showToast(`⚠️ Could not generate an extra match for Round ${targetRoundNum}.`);
+      return;
+    }
+
+    // Pick first court not used by a live or scheduled match in this round; else least-used court in this round
+    const busyCourts = new Set(
+      existingRoundMatches
+        .filter((m) => m.status === 'in_progress' || m.status === 'scheduled')
+        .map((m) => m.courtName)
+    );
+    const freeCourt = courtsToUse.find((c) => !busyCourts.has(c));
+    let selectedCourt = freeCourt;
+    if (!selectedCourt) {
+      const courtCounts = new Map<string, number>();
+      courtsToUse.forEach((c) => courtCounts.set(c, 0));
+      existingRoundMatches.forEach((m) => {
+        courtCounts.set(m.courtName, (courtCounts.get(m.courtName) || 0) + 1);
+      });
+      selectedCourt = [...courtsToUse].sort(
+        (a, b) => (courtCounts.get(a) || 0) - (courtCounts.get(b) || 0)
+      )[0];
+    }
+
+    const generated = result.matches[0];
+    const nowIso = new Date().toISOString();
+    const newMatch: OpenPlayMatch = {
+      ...generated,
+      id: `op-match-gen-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      round: targetRoundNum,
+      courtName: selectedCourt || generated.courtName,
+      matchName: `Game ${existingRoundMatches.length + 1}`,
+      status: 'scheduled',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    persistMatches([...matches, newMatch]);
+    showToast(`⚡ Added ${newMatch.matchName} to Round ${targetRoundNum} on ${newMatch.courtName}.`);
+  };
+
   const openDeleteRoundsModal = (preselectedRound?: number) => {
     if (preselectedRound !== undefined) {
       setSelectedRoundsToDelete(new Set([preselectedRound]));
@@ -4142,6 +4235,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                     onOpenJsonModal={openJsonUploadModal}
                     onOpenManualMatchModal={openNewManualMatchModal}
                     onAutoGenerateRound={handleAutoGenerateSingleRound}
+                    onGenerateMatchInRound={handleGenerateMatchInRound}
                     onAiGenerateRound={handleAiGenerateSingleRound}
                     isAiConfigured={Boolean(aiConfig?.enabled && aiConfig?.apiKey)}
                     isAiGenerating={isAiGenerating}

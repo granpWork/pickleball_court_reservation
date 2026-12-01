@@ -43,6 +43,7 @@ interface MatchMatrixRoundAccordionProps {
   onOpenJsonModal: (roundNum: number) => void;
   onOpenManualMatchModal: (roundNum: number) => void;
   onAutoGenerateRound?: (roundNum: number) => void;
+  onGenerateMatchInRound?: (roundNum: number) => void;
   onAiGenerateRound?: (roundNum: number) => void;
   isAiConfigured?: boolean;
   isAiGenerating?: boolean;
@@ -70,6 +71,7 @@ export const MatchMatrixRoundAccordion: React.FC<MatchMatrixRoundAccordionProps>
   onOpenJsonModal,
   onOpenManualMatchModal,
   onAutoGenerateRound,
+  onGenerateMatchInRound,
   onAiGenerateRound,
   isAiConfigured = false,
   isAiGenerating = false,
@@ -306,6 +308,19 @@ export const MatchMatrixRoundAccordion: React.FC<MatchMatrixRoundAccordionProps>
             >
               <Zap className="w-3.5 h-3.5 text-brand-lime shrink-0" />
               <span className="truncate">Auto-Gen Round</span>
+            </button>
+          )}
+
+          {!isReadOnly && matchesInRound.length > 0 && onGenerateMatchInRound && (
+            <button
+              type="button"
+              disabled={isAiGenerating}
+              onClick={() => onGenerateMatchInRound(roundNum)}
+              className="py-2 sm:py-1.5 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
+              title={`Auto-generate one more match in ${roundTitle} from resting players`}
+            >
+              <Zap className="w-3.5 h-3.5 text-brand-lime shrink-0" />
+              <span className="truncate">Generate Match</span>
             </button>
           )}
 
