@@ -63,6 +63,14 @@ import {
 import { isNonProductionEnvironment } from '../../../utils/envUtils';
 import { seedDummyOpenPlayRegistrations } from '../../../utils/dummyRosterUtils';
 
+const compareMatches = (a: OpenPlayMatch, b: OpenPlayMatch): number => {
+  if (a.round !== b.round) return a.round - b.round;
+  const orderA = typeof a.sortOrder === 'number' ? a.sortOrder : Number.MAX_SAFE_INTEGER;
+  const orderB = typeof b.sortOrder === 'number' ? b.sortOrder : Number.MAX_SAFE_INTEGER;
+  if (orderA !== orderB) return orderA - orderB;
+  return (a.courtName || '').localeCompare(b.courtName || '');
+};
+
 const parseTimeToMinutes = (timeStr?: string): number => {
   if (!timeStr) return 0;
   const trimmed = timeStr.trim();
@@ -200,6 +208,90 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
   const [isManualModalOpen, setIsManualModalOpen] = useState<boolean>(false);
   const [editingMatch, setEditingMatch] = useState<OpenPlayMatch | null>(null);
   const [targetManualRound, setTargetManualRound] = useState<number>(1);
+
+  // Drag-and-drop match reordering within a round
+  const [draggedMatchId, setDraggedMatchId] = useState<string | null>(null);
+  const [dragOverMatchId, setDragOverMatchId] = useState<string | null>(null);
+
+  const handleMatchDragStart = (e: React.DragEvent, matchId: string) => {
+    setDraggedMatchId(matchId);
+    e.dataTransfer.effectAllowed = 'move';
+    try {
+      e.dataTransfer.setData('text/plain', matchId);
+    } catch {}
+  };
+
+  const handleMatchDragOver = (e: React.DragEvent, targetMatchId: string) => {
+    if (!draggedMatchId || draggedMatchId === targetMatchId) return;
+    const dragged = matches.find((m) => m.id === draggedMatchId);
+    const target = matches.find((m) => m.id === targetMatchId);
+    if (!dragged || !target || dragged.round !== target.round) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverMatchId !== targetMatchId) {
+      setDragOverMatchId(targetMatchId);
+    }
+  };
+
+  const handleMatchDragEnter = (e: React.DragEvent, targetMatchId: string) => {
+    handleMatchDragOver(e, targetMatchId);
+  };
+
+  const handleMatchDragLeave = (_e: React.DragEvent, targetMatchId: string) => {
+    if (dragOverMatchId === targetMatchId) {
+      setDragOverMatchId(null);
+    }
+  };
+
+  const handleMatchDrop = (e: React.DragEvent, targetMatchId: string) => {
+    e.preventDefault();
+    const sourceId =
+      draggedMatchId ||
+      (() => {
+        try {
+          return e.dataTransfer.getData('text/plain');
+        } catch {
+          return '';
+        }
+      })();
+    setDraggedMatchId(null);
+    setDragOverMatchId(null);
+    if (!sourceId || sourceId === targetMatchId) return;
+
+    const sourceMatch = matches.find((m) => m.id === sourceId);
+    const targetMatch = matches.find((m) => m.id === targetMatchId);
+    if (!sourceMatch || !targetMatch || sourceMatch.round !== targetMatch.round) return;
+
+    const roundNum = sourceMatch.round;
+    const roundMatches = matches.filter((m) => m.round === roundNum).sort(compareMatches);
+    const fromIdx = roundMatches.findIndex((m) => m.id === sourceId);
+    const toIdx = roundMatches.findIndex((m) => m.id === targetMatchId);
+    if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return;
+
+    const reorderedRound = [...roundMatches];
+    const [moved] = reorderedRound.splice(fromIdx, 1);
+    reorderedRound.splice(toIdx, 0, moved);
+
+    const nowIso = new Date().toISOString();
+    const updatedRoundMap = new Map<string, OpenPlayMatch>();
+    reorderedRound.forEach((m, idx) => {
+      updatedRoundMap.set(m.id, {
+        ...m,
+        sortOrder: idx,
+        matchName: `Game ${idx + 1}`,
+        updatedAt: nowIso,
+      });
+    });
+
+    const updatedAll = matches.map((m) => updatedRoundMap.get(m.id) || m).sort(compareMatches);
+    persistMatches(updatedAll);
+    showToast(`↕️ Reordered games in Round ${roundNum}.`);
+  };
+
+  const handleMatchDragEnd = () => {
+    setDraggedMatchId(null);
+    setDragOverMatchId(null);
+  };
 
   // Session status state (concluded / completed / active)
   const [eventStatus, setEventStatus] = useState<string>(event.status || 'active');
@@ -2138,10 +2230,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
               const data = docSnap.data() as OpenPlayMatch;
               matchMap.set(docSnap.id, { ...data, id: docSnap.id });
             });
-            const matchArray = Array.from(matchMap.values()).sort((a, b) => {
-              if (a.round !== b.round) return a.round - b.round;
-              return a.courtName.localeCompare(b.courtName);
-            });
+            const matchArray = Array.from(matchMap.values()).sort(compareMatches);
             setMatches(matchArray);
             try {
               localStorage.setItem(`picklepoint_openplay_matches_${event.id}`, JSON.stringify(matchArray));
@@ -2212,10 +2301,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
       } else {
         updated = [...prev, match];
       }
-      updated.sort((a, b) => {
-        if (a.round !== b.round) return a.round - b.round;
-        return a.courtName.localeCompare(b.courtName);
-      });
+      updated.sort(compareMatches);
       try {
         localStorage.setItem(`picklepoint_openplay_matches_${event.id}`, JSON.stringify(updated));
       } catch (e) {
@@ -4243,25 +4329,40 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                     lockedPartners={lockedPartners}
                   >
                     <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5 items-stretch">
-                      {matchesInRound.map((m) => (
-                        <MatchMatrixCard
-                          key={m.id}
-                          match={m}
-                          assignedCourts={assignedCourts}
-                          roundTitle={getRoundTitle(roundNum)}
-                          lockedPartners={lockedPartners}
-                          isReadOnly={isEffectiveReadOnly}
-                          onInlineCourtChange={handleInlineCourtChange}
-                          onStartMatch={handleStartMatch}
-                          onCompleteMatch={handleCompleteMatch}
-                          onReopenMatch={handleReopenMatch}
-                          onScoreDelta={updateMatchScore}
-                          onDirectScoreChange={handleDirectScoreChange}
-                          onDownloadSingleCsv={handleDownloadSingleMatchCsv}
-                          onEditMatch={openEditModal}
-                          onDeleteMatch={(match) => setDeletingMatch(match)}
-                        />
-                      ))}
+                      {matchesInRound.map((m) => {
+                        const canDragCard =
+                          !isEffectiveReadOnly &&
+                          selectedStatusFilter === 'all' &&
+                          selectedCourtFilter === 'all';
+                        return (
+                          <MatchMatrixCard
+                            key={m.id}
+                            match={m}
+                            assignedCourts={assignedCourts}
+                            roundTitle={getRoundTitle(roundNum)}
+                            lockedPartners={lockedPartners}
+                            isReadOnly={isEffectiveReadOnly}
+                            isDraggable={canDragCard}
+                            isDragging={draggedMatchId === m.id}
+                            isDragOver={dragOverMatchId === m.id}
+                            onDragStart={handleMatchDragStart}
+                            onDragOver={handleMatchDragOver}
+                            onDragEnter={handleMatchDragEnter}
+                            onDragLeave={handleMatchDragLeave}
+                            onDrop={handleMatchDrop}
+                            onDragEnd={handleMatchDragEnd}
+                            onInlineCourtChange={handleInlineCourtChange}
+                            onStartMatch={handleStartMatch}
+                            onCompleteMatch={handleCompleteMatch}
+                            onReopenMatch={handleReopenMatch}
+                            onScoreDelta={updateMatchScore}
+                            onDirectScoreChange={handleDirectScoreChange}
+                            onDownloadSingleCsv={handleDownloadSingleMatchCsv}
+                            onEditMatch={openEditModal}
+                            onDeleteMatch={(match) => setDeletingMatch(match)}
+                          />
+                        );
+                      })}
                     </div>
                   </MatchMatrixRoundAccordion>
                 );

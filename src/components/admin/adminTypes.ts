@@ -786,6 +786,7 @@ export interface OpenPlayMatch {
   };
   winner?: 'red' | 'blue' | 'tie';
   wasReopened?: boolean;
+  sortOrder?: number;
   createdAt: string;
   updatedAt: string;
 }
