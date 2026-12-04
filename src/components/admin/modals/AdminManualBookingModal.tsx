@@ -313,8 +313,6 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
     );
   }, [selectedDate, occupiedSlots, operatingSchedule]);
 
-  if (!isEmbedded && !isOpen) return null;
-
   const handleToggleSlot = (slotTime: string) => {
     const slotObj = SLOTS.find((s) => s.time === slotTime);
     if (
