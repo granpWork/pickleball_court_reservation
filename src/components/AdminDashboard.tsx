@@ -4684,62 +4684,125 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
 
 
   const handleSaveCheckoutSettings = async () => {
+    const trimmedName = gcashNameSetting.trim();
+    const trimmedNumber = gcashNumberSetting.trim();
+    const trimmedPaymentName = paymentNameSetting.trim() || 'GCash Account';
+
+    if (!trimmedName) {
+      setSettingsValidationError('Please enter the GCash Account Name.');
+      return;
+    }
+    if (!trimmedNumber) {
+      setSettingsValidationError('Please enter the GCash Mobile Number.');
+      return;
+    }
+
+    setSettingsValidationError(null);
     setSettingsSaveLoading(true);
+
+    const resolvedTargetUid =
+      isSuperAdmin && targetScopedCompany?.id
+        ? targetScopedCompany.id
+        : user?.role === 'client_admin' || isSuperAdmin
+          ? currentUserUid !== 'unknown'
+            ? currentUserUid
+            : myCompany?.id || currentUserUid
+          : myCompany?.id ||
+            (user as any)?.companyId ||
+            users.find(
+              (u) =>
+                u.email?.toLowerCase() ===
+                ((user as any)?.invitedBy || myCompany?.clientAdminEmail || '').toLowerCase()
+            )?.uid ||
+            courts[0]?.ownerId ||
+            currentUserUid;
+
+    let updatedAccounts = [...personalAccounts];
+    if (settingsModalType === 'my') {
+      if (editingAccountId) {
+        updatedAccounts = updatedAccounts.map((a) =>
+          a.id === editingAccountId
+            ? {
+                ...a,
+                paymentName: trimmedPaymentName,
+                gcashName: trimmedName,
+                gcashNumber: trimmedNumber,
+                gcashQrCode: gcashQrCodeSetting,
+              }
+            : a
+        );
+      } else {
+        const newAcc: GcashAccount = {
+          id: 'acc-' + Date.now(),
+          paymentName: trimmedPaymentName,
+          gcashName: trimmedName,
+          gcashNumber: trimmedNumber,
+          gcashQrCode: gcashQrCodeSetting,
+        };
+        updatedAccounts.push(newAcc);
+      }
+    }
+
+    const syncLocalPersonalAccounts = (accountsList: GcashAccount[]) => {
+      const keysToSync = new Set<string>([resolvedTargetUid]);
+      if (myCompany?.id) keysToSync.add(myCompany.id);
+      if (currentUserUid && currentUserUid !== 'unknown') keysToSync.add(currentUserUid);
+      keysToSync.forEach((uidKey) => {
+        try {
+          localStorage.setItem(
+            `picklepoint_checkout_settings_accounts_${uidKey}`,
+            JSON.stringify(accountsList)
+          );
+        } catch (e) {}
+      });
+    };
+
     try {
       if (settingsModalType === 'my') {
-
-        let updatedAccounts = [...personalAccounts];
-        if (editingAccountId) {
-          updatedAccounts = updatedAccounts.map(a =>
-            a.id === editingAccountId
-              ? {
-                  ...a,
-                  paymentName: paymentNameSetting.trim() || 'GCash Account',
-                  gcashName: gcashNameSetting,
-                  gcashNumber: gcashNumberSetting,
-                  gcashQrCode: gcashQrCodeSetting,
-                }
-              : a
+        if (isFirebaseConfigured && db && resolvedTargetUid && resolvedTargetUid !== 'unknown') {
+          const writePromise = Promise.all([
+            setDoc(doc(db, 'settings', 'checkout', 'users', resolvedTargetUid), {
+              accounts: updatedAccounts,
+            }),
+            ...(myCompany?.id && myCompany.id !== resolvedTargetUid
+              ? [
+                  setDoc(doc(db, 'settings', 'checkout', 'users', myCompany.id), {
+                    accounts: updatedAccounts,
+                  }).catch(() => {}),
+                ]
+              : []),
+          ]);
+          const timeoutPromise = new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Firestore save timed out')), 10000)
           );
-        } else {
-          const newAcc: GcashAccount = {
-            id: 'acc-' + Date.now(),
-            paymentName: paymentNameSetting.trim() || 'GCash Account',
-            gcashName: gcashNameSetting,
-            gcashNumber: gcashNumberSetting,
-            gcashQrCode: gcashQrCodeSetting,
-          };
-          updatedAccounts.push(newAcc);
+          await Promise.race([writePromise, timeoutPromise]);
         }
 
-        const targetGcashSaveUid = (user?.role === 'client_admin' || isSuperAdmin)
-          ? currentUserUid
-          : (myCompany?.id || (user as any)?.companyId || users.find(u => u.email?.toLowerCase() === ((user as any)?.invitedBy || myCompany?.clientAdminEmail || '').toLowerCase())?.uid || courts[0]?.ownerId || currentUserUid);
-
-        if (isFirebaseConfigured && db) {
-          await setDoc(doc(db, 'settings', 'checkout', 'users', targetGcashSaveUid), { accounts: updatedAccounts });
-        } else {
-          localStorage.setItem(`picklepoint_checkout_settings_accounts_${targetGcashSaveUid}`, JSON.stringify(updatedAccounts));
-        }
-
+        syncLocalPersonalAccounts(updatedAccounts);
         setPersonalAccounts(updatedAccounts);
       } else {
         // Global configuration
         const payload = {
           gcashQrCode: gcashQrCodeSetting,
-          gcashName: gcashNameSetting,
-          gcashNumber: gcashNumberSetting,
+          gcashName: trimmedName,
+          gcashNumber: trimmedNumber,
           serviceFee: Number(globalServiceFeeSetting) || 30,
         };
         if (isFirebaseConfigured && db) {
-          await setDoc(doc(db, 'settings', 'checkout'), payload, { merge: true });
+          const timeoutPromise = new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Firestore save timed out')), 10000)
+          );
+          await Promise.race([
+            setDoc(doc(db, 'settings', 'checkout'), payload, { merge: true }),
+            timeoutPromise,
+          ]);
         }
         const existing = JSON.parse(localStorage.getItem('picklepoint_checkout_settings') || '{}');
         localStorage.setItem('picklepoint_checkout_settings', JSON.stringify({ ...existing, ...payload }));
 
         setGlobalGcashQrSetting(gcashQrCodeSetting);
-        setGlobalGcashNameSetting(gcashNameSetting);
-        setGlobalGcashNumberSetting(gcashNumberSetting);
+        setGlobalGcashNameSetting(trimmedName);
+        setGlobalGcashNumberSetting(trimmedNumber);
       }
 
       setGcashModalOpen(false);
@@ -4747,29 +4810,22 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     } catch (err) {
       console.error('Failed to save checkout settings to cloud:', err);
       if (settingsModalType === 'my') {
-        let updatedAccounts = [...personalAccounts];
-        if (editingAccountId) {
-          updatedAccounts = updatedAccounts.map(a =>
-            a.id === editingAccountId
-              ? { ...a, gcashName: gcashNameSetting, gcashNumber: gcashNumberSetting, gcashQrCode: gcashQrCodeSetting }
-              : a
-          );
-        } else {
-          const newAcc: GcashAccount = {
-            id: 'acc-' + Date.now(),
-            gcashName: gcashNameSetting,
-            gcashNumber: gcashNumberSetting,
-            gcashQrCode: gcashQrCodeSetting,
-          };
-          updatedAccounts.push(newAcc);
-        }
-        localStorage.setItem(`picklepoint_checkout_settings_accounts_${currentUserUid}`, JSON.stringify(updatedAccounts));
+        syncLocalPersonalAccounts(updatedAccounts);
         setPersonalAccounts(updatedAccounts);
       } else {
-        localStorage.setItem('picklepoint_checkout_settings', JSON.stringify({ gcashQrCode: gcashQrCodeSetting, gcashName: gcashNameSetting, gcashNumber: gcashNumberSetting }));
+        const existing = JSON.parse(localStorage.getItem('picklepoint_checkout_settings') || '{}');
+        localStorage.setItem(
+          'picklepoint_checkout_settings',
+          JSON.stringify({
+            ...existing,
+            gcashQrCode: gcashQrCodeSetting,
+            gcashName: trimmedName,
+            gcashNumber: trimmedNumber,
+          })
+        );
         setGlobalGcashQrSetting(gcashQrCodeSetting);
-        setGlobalGcashNameSetting(gcashNameSetting);
-        setGlobalGcashNumberSetting(gcashNumberSetting);
+        setGlobalGcashNameSetting(trimmedName);
+        setGlobalGcashNumberSetting(trimmedNumber);
       }
       setGcashModalOpen(false);
       setShowSettingsSuccessModal(true);
@@ -5102,19 +5158,20 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     }
   };
 
-  const handleOpenSettingsModal = (type: 'my' | 'global', accountId?: string) => {
+  const handleOpenSettingsModal = (type: 'my' | 'global', accountOrId?: string | GcashAccount) => {
     setSettingsModalType(type);
     setSettingsValidationError(null);
     if (type === 'my') {
-      if (accountId) {
-        const acc = personalAccounts.find(a => a.id === accountId);
-        if (acc) {
-          setPaymentNameSetting(acc.paymentName || '');
-          setGcashNameSetting(acc.gcashName);
-          setGcashNumberSetting(acc.gcashNumber);
-          setGcashQrCodeSetting(acc.gcashQrCode);
-          setEditingAccountId(accountId);
-        }
+      const acc =
+        typeof accountOrId === 'string'
+          ? personalAccounts.find((a) => a.id === accountOrId)
+          : accountOrId;
+      if (acc && acc.id) {
+        setPaymentNameSetting(acc.paymentName || '');
+        setGcashNameSetting(acc.gcashName || '');
+        setGcashNumberSetting(acc.gcashNumber || '');
+        setGcashQrCodeSetting(acc.gcashQrCode || '');
+        setEditingAccountId(acc.id);
       } else {
         setPaymentNameSetting('');
         setGcashNameSetting('');
@@ -5138,22 +5195,38 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     if (!files || !files[0]) return;
 
     const file = files[0];
+    e.target.value = '';
+    setSettingsValidationError(null);
     const reader = new FileReader();
     reader.onloadend = () => {
       const base64String = reader.result as string;
+      if (!base64String) return;
       const img = new Image();
       img.src = base64String;
       img.onload = () => {
+        if (!img.width || !img.height) {
+          setGcashQrCodeSetting(base64String);
+          return;
+        }
         const canvas = document.createElement('canvas');
         const max_width = 400;
-        const scale = max_width / img.width;
-        canvas.width = max_width;
-        canvas.height = img.height * scale;
+        const scale = Math.min(1, max_width / img.width);
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const compressedBase64 = canvas.toDataURL('image/jpeg', 0.7);
+          const compressedBase64 = canvas.toDataURL('image/jpeg', 0.75);
           setGcashQrCodeSetting(compressedBase64);
+        } else {
+          setGcashQrCodeSetting(base64String);
+        }
+      };
+      img.onerror = () => {
+        if (base64String.length < 900000) {
+          setGcashQrCodeSetting(base64String);
+        } else {
+          setSettingsValidationError('Unsupported or oversized QR image. Please upload a PNG or JPG screenshot.');
         }
       };
     };
@@ -10199,6 +10272,13 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
             </div>
 
             <div className="space-y-5">
+              {settingsValidationError && (
+                <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/40 text-red-300 text-xs font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                  <span>{settingsValidationError}</span>
+                </div>
+              )}
+
               {/* Payment Label / Purpose Name */}
               {settingsModalType === 'my' && (
                 <div className="space-y-1.5">
@@ -10302,7 +10382,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               <button
                 type="button"
                 onClick={handleSaveCheckoutSettings}
-                disabled={settingsSaveLoading || !gcashNameSetting || !gcashNumberSetting}
+                disabled={settingsSaveLoading}
                 className="px-5 py-2.5 rounded-xl text-xs font-bold text-dark-bg bg-brand-lime hover:bg-[#a6e224] disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-brand-lime/10 cursor-pointer"
               >
                 {settingsSaveLoading ? (
