@@ -1390,20 +1390,20 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       }
       const localStr = localStorage.getItem('picklepoint_openplay_registrations') || sessionStorage.getItem('picklepoint_openplay_registrations');
       const localRegs = localStr ? JSON.parse(localStr) as OpenPlayRegistration[] : [];
-      localRegs.push(finalPayload);
-      try { localStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(localRegs)); } catch (e) {}
-      try { sessionStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(localRegs)); } catch (e) {}
+      const dedupedLocalRegs = [...localRegs.filter((r) => r.id !== regId), finalPayload];
+      try { localStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(dedupedLocalRegs)); } catch (e) {}
+      try { sessionStorage.setItem('picklepoint_openplay_registrations', JSON.stringify(dedupedLocalRegs)); } catch (e) {}
 
       try {
         const localBookingsStr = localStorage.getItem('picklepoint_bookings');
         const localBookings = localBookingsStr ? JSON.parse(localBookingsStr) : [];
         if (Array.isArray(localBookings)) {
-          localBookings.unshift(cleanBookingPayload);
-          localStorage.setItem('picklepoint_bookings', JSON.stringify(localBookings));
+          const dedupedLocalBookings = [cleanBookingPayload, ...localBookings.filter((b: any) => b.id !== regId)];
+          localStorage.setItem('picklepoint_bookings', JSON.stringify(dedupedLocalBookings));
         }
       } catch (e) {}
 
-      setOpenPlayRegistrations(prev => [...prev, finalPayload]);
+      setOpenPlayRegistrations(prev => [...prev.filter(r => r.id !== regId), finalPayload]);
       setBookings(prev => [cleanBookingPayload as any, ...prev.filter(b => b.id !== regId)]);
     } catch (err: any) {
       console.error('Failed to save manual open play registration:', err);
@@ -7711,12 +7711,17 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     return isEventInTargetCompany(ev);
   });
 
-  // 2c. Scoped Open Play Registrations
+  // 2c. Scoped Open Play Registrations (deduplicated by registration id)
   const effectiveAdminOpenPlayRegistrations = useMemo(() => {
-    if (isSuperAdmin && !targetScopedCompany) return openPlayRegistrations;
+    const dedupMap = new Map<string, OpenPlayRegistration>();
+    openPlayRegistrations.forEach((r) => {
+      if (r && r.id) dedupMap.set(r.id, r);
+    });
+    const uniqueRegs = Array.from(dedupMap.values());
+    if (isSuperAdmin && !targetScopedCompany) return uniqueRegs;
     if (!targetScopedCompany) return [];
     const scopedEventIds = new Set(effectiveAdminMatrixEvents.map((e) => e.id));
-    return openPlayRegistrations.filter((r) => {
+    return uniqueRegs.filter((r) => {
       if (r.eventId && scopedEventIds.has(r.eventId)) return true;
       const regCompId = (r as any).companyId;
       if (regCompId && regCompId === targetScopedCompany.id) return true;

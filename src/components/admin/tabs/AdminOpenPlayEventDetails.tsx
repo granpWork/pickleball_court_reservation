@@ -608,10 +608,17 @@ export const AdminOpenPlayEventDetails: React.FC<AdminOpenPlayEventDetailsProps>
     }
   };
 
-  // Filter registrations specifically for this event (with local overrides)
-  const eventRegs = registrations
-    .map((r) => (localRegOverrides[r.id] ? { ...r, ...localRegOverrides[r.id] } : r))
-    .filter((r) => r.eventId === event.id);
+  // Filter registrations specifically for this event (deduplicated by id, with local overrides)
+  const eventRegs = Array.from(
+    registrations
+      .filter((r) => r.eventId === event.id)
+      .reduce((map, r) => {
+        const merged = localRegOverrides[r.id] ? { ...r, ...localRegOverrides[r.id] } : r;
+        map.set(r.id, merged);
+        return map;
+      }, new Map<string, OpenPlayRegistrationItem>())
+      .values()
+  );
 
   const activeEventRegs = eventRegs.filter((r) => r.status !== 'cancelled' && r.status !== 'waitlisted' && r.paymentStatus !== 'waitlisted');
   const waitlistEventRegs = eventRegs
