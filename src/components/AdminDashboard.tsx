@@ -26,7 +26,6 @@ import {
 import { AdminModalAlert, type AdminModalAlertData } from './admin/modals/AdminModalAlert';
 import { AdminContactSupportModal } from './admin/modals/AdminContactSupportModal';
 import { AdminClientTicketsModal } from './admin/modals/AdminClientTicketsModal';
-import { AdminManualBookingModal } from './admin/modals/AdminManualBookingModal';
 import { AdminManualOpenPlayBookingModal } from './admin/modals/AdminManualOpenPlayBookingModal';
 import { parseGoogleMapsUrl } from '../utils/mapUtils';
 import { InteractiveMapPicker } from './InteractiveMapPicker';
@@ -672,7 +671,6 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     } catch { return true; }
   });
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [isManualBookingModalOpen, setIsManualBookingModalOpen] = useState(false);
   const [manualBookingInitialParams, setManualBookingInitialParams] = useState<{
     courtId?: string;
     date?: string;
@@ -690,7 +688,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     } else {
       setManualBookingInitialParams(null);
     }
-    setIsManualBookingModalOpen(true);
+    setActiveTab('courts');
+    setCourtsSubTab('manual_booking');
   };
   
   // Checkout Settings states
@@ -1104,7 +1103,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     setBookingToDelete(null);
     setDeleteBookingModalOpen(false);
     setRefundModalBooking(null);
-    setIsManualBookingModalOpen(false);
+    setManualBookingInitialParams(null);
     setVoucherModalOpen(false);
     setUserModalOpen(false);
 
@@ -3253,7 +3252,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         console.warn('Failed to update local storage for manual booking:', e);
       }
 
-      setIsManualBookingModalOpen(false);
+      setManualBookingInitialParams(null);
       setActiveTab('checkouts');
       setCheckoutStatusFilter('all');
       setCheckoutCategoryFilter('all');
@@ -8221,13 +8220,14 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               selectedCompanyFilter={selectedSuperAdminCompanyId}
               onSelectCompanyFilter={setSelectedSuperAdminCompanyId}
               courtsSubTab={courtsSubTab}
+              manualBookingInitialParams={manualBookingInitialParams}
               onSaveManualBooking={handleCreateManualBooking}
               isSubmittingManualBooking={isSubmittingManualBooking}
               onOpenCreateCourtModal={handleOpenCreateCourt}
               onOpenEditCourtModal={isSuperAdmin ? undefined : handleOpenEditCourt}
               onDeleteCourt={isSuperAdmin ? undefined : ((id) => { const c = courts.find(x => x.id === id); if (c) handleOpenDeleteCourt(c); })}
               onTogglePublishCourt={isSuperAdmin ? undefined : ((courtId) => { const c = courts.find(x => x.id === courtId); if (c) handleTogglePublishCourt(c); })}
-              onOpenManualBookingModal={isSuperAdmin ? undefined : () => setIsManualBookingModalOpen(true)}
+              onOpenManualBookingModal={isSuperAdmin ? undefined : () => handleOpenManualBookingWithParams()}
               gcashAccounts={personalAccounts}
               userPermissions={getUserEffectivePermissions(user as any)}
             />
@@ -14762,26 +14762,6 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         onClose={() => setIsClientTicketsModalOpen(false)}
         user={user}
         onOpenSubmitModal={() => setIsSupportModalOpen(true)}
-      />
-
-      {/* Manual Booking Modal for Client Admin & Manager */}
-      <AdminManualBookingModal
-        isOpen={isManualBookingModalOpen}
-        onClose={() => {
-          setIsManualBookingModalOpen(false);
-          setManualBookingInitialParams(null);
-        }}
-        courts={isSuperAdmin ? courts : availableAdminCourts}
-        existingBookings={bookings}
-        openPlayEvents={openPlayEvents}
-        myCompany={myCompany}
-        companies={companies}
-        users={users}
-        onSaveBooking={handleCreateManualBooking}
-        isSubmitting={isSubmittingManualBooking}
-        initialCourtId={manualBookingInitialParams?.courtId}
-        initialDate={manualBookingInitialParams?.date}
-        initialSlots={manualBookingInitialParams?.slots}
       />
 
       {/* Manual Open Play Booking Modal */}

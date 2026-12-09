@@ -73,5 +73,25 @@ describe('AdminManualBookingModal', () => {
 
     expect(screen.getByText(/Manual Court Reservation/i)).toBeInTheDocument();
   });
+
+  it('pre-populates court, date, and slot when opened in embedded mode from Calendar View', () => {
+    render(
+      <AdminManualBookingModal
+        isEmbedded={true}
+        courts={mockCourts}
+        existingBookings={[]}
+        myCompany={mockCompany}
+        companies={[mockCompany]}
+        users={[]}
+        onSaveBooking={vi.fn()}
+        initialCourtId="court-1"
+        initialDate="2099-12-31"
+        initialSlots={['06:00 PM - 07:00 PM']}
+      />
+    );
+
+    expect(screen.getByText(/Manual Court Reservation/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/06:00 PM - 07:00 PM/i).length).toBeGreaterThan(0);
+  });
 });
 

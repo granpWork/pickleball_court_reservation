@@ -33,6 +33,11 @@ interface AdminCourtsTabProps {
   selectedCompanyFilter?: string | null;
   onSelectCompanyFilter?: (companyId: string | null) => void;
   courtsSubTab?: AdminCourtsSubTab;
+  manualBookingInitialParams?: {
+    courtId?: string;
+    date?: string;
+    slots?: string[];
+  } | null;
   onSaveManualBooking?: (booking: Partial<Booking>) => Promise<void> | void;
   isSubmittingManualBooking?: boolean;
   onOpenCreateCourtModal: () => void;
@@ -56,6 +61,7 @@ export const AdminCourtsTab: React.FC<AdminCourtsTabProps> = ({
   selectedCompanyFilter = null,
   onSelectCompanyFilter: _onSelectCompanyFilter,
   courtsSubTab = 'list',
+  manualBookingInitialParams = null,
   onSaveManualBooking,
   isSubmittingManualBooking = false,
   onOpenCreateCourtModal,
@@ -141,6 +147,9 @@ export const AdminCourtsTab: React.FC<AdminCourtsTabProps> = ({
         users={users}
         onSaveBooking={onSaveManualBooking || (async () => {})}
         isSubmitting={isSubmittingManualBooking}
+        initialCourtId={manualBookingInitialParams?.courtId}
+        initialDate={manualBookingInitialParams?.date}
+        initialSlots={manualBookingInitialParams?.slots}
       />
     );
   }
