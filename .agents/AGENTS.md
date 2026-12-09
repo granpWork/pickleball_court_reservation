@@ -328,3 +328,13 @@ Whenever editing TypeScript or component files:
    - Retain existing architectural explanations and documentation in modified files.
 4. **Tailwind CSS v4 Styling**:
    - Maintain dark-mode aesthetic consistent with existing UI (`bg-slate-900`, `text-emerald-400`, `border-slate-800`, `rounded-2xl`).
+
+---
+
+## 11. 🤝 AI Engineering Team
+
+For multi-file features, architectural refactors, or multi-agent delegation (`/swarm`, `/teamwork`, or subagents), follow the **Router → Researcher → Planner → Builder → Reviewer** workflow:
+- Master Team Charter: [.agents/AGENT_TEAM.md](file:///c:/Users/GeranPeredo/Documents/reactjs/bookpicklecourt/pickleball_court_reservation/.agents/AGENT_TEAM.md)
+- Role Playbooks: `.agents/team/` (`router.md`, `researcher.md`, `planner.md`, `builder.md`, `reviewer.md`)
+- Orchestration Skill: `.agents/skills/picklepoint-agent-team/SKILL.md`
+- Verification Gate: Always run `npm run verify` (`npm run test && npm run build`) after the final edit.
