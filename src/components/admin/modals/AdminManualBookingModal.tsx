@@ -33,15 +33,19 @@ interface AdminManualBookingModalProps {
   initialSlots?: string[];
 }
 
+const EMPTY_OPEN_PLAY_EVENTS: OpenPlayEvent[] = [];
+const EMPTY_COMPANIES: Company[] = [];
+const EMPTY_USERS: UserAccount[] = [];
+
 export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = ({
   isOpen = false,
   onClose = () => {},
   courts,
   existingBookings,
-  openPlayEvents = [],
+  openPlayEvents = EMPTY_OPEN_PLAY_EVENTS,
   myCompany = null,
-  companies = [],
-  users = [],
+  companies = EMPTY_COMPANIES,
+  users = EMPTY_USERS,
   onSaveBooking,
   isSubmitting = false,
   isEmbedded = false,
@@ -300,8 +304,8 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
   };
 
   useEffect(() => {
-    setSelectedSlots((prev) =>
-      prev.filter((slotTime) => {
+    setSelectedSlots((prev) => {
+      const next = prev.filter((slotTime) => {
         const slotObj = SLOTS.find((s) => s.time === slotTime);
         if (!slotObj) return false;
         if (operatingSchedule.isDayOff) return false;
@@ -309,8 +313,9 @@ export const AdminManualBookingModal: React.FC<AdminManualBookingModalProps> = (
         if (occupiedSlots.has(slotTime)) return false;
         if (isSlotInPast(slotObj.startHour)) return false;
         return true;
-      })
-    );
+      });
+      return next.length === prev.length ? prev : next;
+    });
   }, [selectedDate, occupiedSlots, operatingSchedule]);
 
   const handleToggleSlot = (slotTime: string) => {

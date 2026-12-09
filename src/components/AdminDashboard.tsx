@@ -18,6 +18,11 @@ import { AdminSupportTicketsTab } from './admin/tabs/AdminSupportTicketsTab';
 import { AdminImageConverterTab } from './admin/tabs/AdminImageConverterTab';
 import { AdminIntegrationsTab } from './admin/tabs/AdminIntegrationsTab';
 import { type AdminTab, type AdminSettingsSubTab, type AdminCourtsSubTab, type AdminBookingsSubTab, type AdminCompaniesSubTab, type AdminIntegrationsSubTab, type ShortLink, type UserPermissions, type BookingUpdatePayload, type Company, type VoucherRedemptionRecord, getUserEffectivePermissions, isSubscriptionExpired, isCourtAssociatedWithCompany } from './admin/adminTypes';
+import {
+  isEventInTargetCompany as checkEventInTargetCompany,
+  isBookingInTargetCompany as checkBookingInTargetCompany,
+  deduplicateById,
+} from '../utils/tenantScopingUtils';
 import { AdminModalAlert, type AdminModalAlertData } from './admin/modals/AdminModalAlert';
 import { AdminContactSupportModal } from './admin/modals/AdminContactSupportModal';
 import { AdminClientTicketsModal } from './admin/modals/AdminClientTicketsModal';
@@ -7688,17 +7693,13 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
   const effectiveAdminCourtIds = new Set(effectiveAdminCourts.map((c) => c.id));
 
   // Helper to verify if an open play / matrix event belongs to targetScopedCompany
-  const isEventInTargetCompany = (ev: OpenPlayEvent) => {
-    if (isSuperAdmin && !targetScopedCompany) return true;
-    if (!targetScopedCompany) return false;
-    if (ev.companyId && ev.companyId === targetScopedCompany.id) return true;
-    const evEmail = ev.createdByEmail || (ev as any).hostEmail;
-    if (evEmail && targetScopedCompany.clientAdminEmail && evEmail.toLowerCase() === targetScopedCompany.clientAdminEmail.toLowerCase()) return true;
-    if (ev.courtIds && ev.courtIds.some((id) => effectiveAdminCourtIds.has(id))) return true;
-    if (ev.companyName && targetScopedCompany.name && ev.companyName.toLowerCase() === targetScopedCompany.name.toLowerCase()) return true;
-    if (currentUserEmail && evEmail && evEmail.toLowerCase() === currentUserEmail.toLowerCase()) return true;
-    return false;
-  };
+  const isEventInTargetCompany = (ev: OpenPlayEvent) =>
+    checkEventInTargetCompany(ev, {
+      isSuperAdmin,
+      targetScopedCompany,
+      effectiveAdminCourtIds,
+      currentUserEmail,
+    });
 
   // 2. Scoped Open Play Events (excludes dedicated match matrices for Open Play tab)
   const effectiveAdminOpenPlayEvents = openPlayEvents.filter((ev) => {
@@ -7713,11 +7714,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
 
   // 2c. Scoped Open Play Registrations (deduplicated by registration id)
   const effectiveAdminOpenPlayRegistrations = useMemo(() => {
-    const dedupMap = new Map<string, OpenPlayRegistration>();
-    openPlayRegistrations.forEach((r) => {
-      if (r && r.id) dedupMap.set(r.id, r);
-    });
-    const uniqueRegs = Array.from(dedupMap.values());
+    const uniqueRegs = deduplicateById(openPlayRegistrations);
     if (isSuperAdmin && !targetScopedCompany) return uniqueRegs;
     if (!targetScopedCompany) return [];
     const scopedEventIds = new Set(effectiveAdminMatrixEvents.map((e) => e.id));
@@ -7730,22 +7727,16 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
   }, [openPlayRegistrations, isSuperAdmin, targetScopedCompany, effectiveAdminMatrixEvents]);
 
   // Helper to check if a booking or checkout belongs to targetScopedCompany
-  const isBookingInTargetCompany = (b: Booking) => {
-    if (isSuperAdmin && !targetScopedCompany) return true;
-    if (!targetScopedCompany) return false;
-    const targetEventId = b.openPlayEventId || ((b.type === 'open_play' || b.type === 'openplay') ? b.courtId : '');
-    if (targetEventId && effectiveAdminMatrixEvents.some((e) => e.id === targetEventId)) return true;
-    if (b.companyId && b.companyId === targetScopedCompany.id) return true;
-    if (effectiveAdminCourtIds.has(b.courtId)) return true;
-    if (b.courtName && effectiveAdminCourts.some((c) => c.name.toLowerCase() === b.courtName?.toLowerCase())) return true;
-    if (b.courtName && effectiveAdminMatrixEvents.some((e) => e.title?.toLowerCase() === b.courtName?.toLowerCase())) return true;
-    if (b.openPlayTitle && effectiveAdminMatrixEvents.some((e) => e.title?.toLowerCase() === b.openPlayTitle?.toLowerCase())) return true;
-    if (b.ownerCompanyName && targetScopedCompany.name && b.ownerCompanyName.toLowerCase() === targetScopedCompany.name.toLowerCase()) return true;
-    if (b.ownerEmail && targetScopedCompany.clientAdminEmail && b.ownerEmail.toLowerCase() === targetScopedCompany.clientAdminEmail.toLowerCase()) return true;
-    if (currentUserEmail && b.ownerEmail && b.ownerEmail.toLowerCase() === currentUserEmail.toLowerCase()) return true;
-    if (currentUserUid && b.courtOwnerId && b.courtOwnerId === currentUserUid) return true;
-    return false;
-  };
+  const isBookingInTargetCompany = (b: Booking) =>
+    checkBookingInTargetCompany(b, {
+      isSuperAdmin,
+      targetScopedCompany,
+      effectiveAdminCourtIds,
+      effectiveAdminCourts,
+      effectiveAdminMatrixEvents,
+      currentUserEmail,
+      currentUserUid,
+    });
 
   // 3. Scoped Bookings & Checkouts (including any standalone openplay_registrations not yet in bookings)
   const effectiveAdminBookings = useMemo(() => {
