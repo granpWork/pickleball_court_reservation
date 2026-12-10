@@ -1232,7 +1232,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       return s ? JSON.parse(s) : [];
     } catch { return []; }
   });
-  const [openPlayModalOpen, setOpenPlayModalOpen] = useState(false);
+  const [openPlayFormOpen, setOpenPlayFormOpen] = useState(false);
+  const [openPlayFormReturnToDetails, setOpenPlayFormReturnToDetails] = useState(false);
   const isSavingOpenPlayRef = useRef<boolean>(false);
   const pendingCreateEventIdRef = useRef<string | null>(null);
   const [isSubmittingOpenPlay, setIsSubmittingOpenPlay] = useState<boolean>(false);
@@ -1659,7 +1660,17 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     setIsRecurringEnabled(false);
     setRecurringDays([currentDayName || 'tuesday']);
     setRecurringWeeksCount(4);
-    setOpenPlayModalOpen(true);
+    setOpenPlayFormReturnToDetails(false);
+    setOpenPlayFormOpen(true);
+  };
+
+  const handleCloseOpenPlayForm = () => {
+    setOpenPlayFormOpen(false);
+    if (!openPlayFormReturnToDetails) {
+      setSelectedEventForRegs(null);
+    }
+    setOpenPlayFormReturnToDetails(false);
+    setEditingOpenPlay(null);
   };
 
   const handleOpenEditOpenPlay = (event: OpenPlayEvent) => {
@@ -1712,7 +1723,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     setIsRecurringEnabled(event.isRecurring || false);
     setRecurringDays([dayNames[eventDay] || 'tuesday']);
     setRecurringWeeksCount(4);
-    setOpenPlayModalOpen(true);
+    setOpenPlayFormReturnToDetails(Boolean(selectedEventForRegs));
+    setOpenPlayFormOpen(true);
   };
 
   const handleSaveOpenPlayEvent = async (e: React.FormEvent) => {
@@ -1818,7 +1830,9 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         try { window.dispatchEvent(new Event('openplay_updated')); } catch (e) {}
 
         setOpenPlayEvents(prev => [...prev, ...newEventsBatch]);
-        setOpenPlayModalOpen(false);
+        setOpenPlayFormOpen(false);
+        setOpenPlayFormReturnToDetails(false);
+        setEditingOpenPlay(null);
       } catch (err) {
         console.error('Failed to save recurring events:', err);
         alert('Failed to save recurring events: ' + (err as Error).message);
@@ -1953,7 +1967,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       if (selectedEventForRegs && selectedEventForRegs.id === eventId) {
         setSelectedEventForRegs(payload);
       }
-      setOpenPlayModalOpen(false);
+      setOpenPlayFormOpen(false);
+      setOpenPlayFormReturnToDetails(false);
       setEditingOpenPlay(null);
     } catch (err) {
       console.error('Failed to save open play event:', err);
@@ -2075,7 +2090,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     setOpenPlayStartTime(event.startTime || '18:00');
     setOpenPlayEndTime(event.endTime || '21:00');
     setIsRecurringEnabled(false);
-    setOpenPlayModalOpen(true);
+    setOpenPlayFormReturnToDetails(Boolean(selectedEventForRegs));
+    setOpenPlayFormOpen(true);
   };
 
   const handleExportOpenPlayRoster = (event: OpenPlayEvent) => {
@@ -7609,6 +7625,9 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       if (!isSuperAdmin) return;
       setIntegrationsSubTab('google_ai');
     }
+    setOpenPlayFormOpen(false);
+    setOpenPlayFormReturnToDetails(false);
+    setEditingOpenPlay(null);
     setActiveTab(tab);
     if (tab === 'openplay') {
       setOpenPlayResetKey((prev) => prev + 1);
@@ -8327,7 +8346,900 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
             />
           )}
 
-          {activeTab === 'openplay' && (
+          {activeTab === 'openplay' && (openPlayFormOpen ? (
+            <div className="glass-panel border border-slate-800 rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 w-full text-left shadow-2xl bg-dark-bg animate-fade-in">
+              {/* DEDICATED PAGE HEADER */}
+              <div className="pb-4 border-b border-dark-border mb-6">
+                <button
+                  type="button"
+                  onClick={handleCloseOpenPlayForm}
+                  className="inline-flex items-center gap-2 text-xs font-bold text-slate-400 hover:text-brand-lime transition-colors mb-3 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>{openPlayFormReturnToDetails ? 'Back to Event Details' : 'Back to Open Play Sessions'}</span>
+                </button>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2 truncate">
+                      <Trophy className="w-5 h-5 text-brand-lime shrink-0" />
+                      <span className="truncate">{editingOpenPlay ? 'Edit Open Play Event' : 'Create Open Play Registration'}</span>
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Configure event details, category, poster image, and choose payment GCash account.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    {/* Draft vs Live Switch Toggle */}
+                    <div
+                      onClick={() => setOpenPlayStatusSetting(prev => prev === 'draft' ? 'active' : 'draft')}
+                      className="flex items-center gap-2 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-2xl shadow-inner cursor-pointer select-none hover:border-slate-700 transition-all"
+                      title={openPlayStatusSetting === 'draft' ? 'Click to Publish Event Live' : 'Click to Save as Draft (Hidden)'}
+                    >
+                      <span className={`text-[10px] font-black uppercase tracking-wider ${openPlayStatusSetting === 'draft' ? 'text-amber-400' : 'text-slate-400'}`}>Draft</span>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setOpenPlayStatusSetting(prev => prev === 'draft' ? 'active' : 'draft'); }}
+                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-all cursor-pointer border ${openPlayStatusSetting === 'active' ? 'bg-brand-lime border-brand-lime shadow-[0_0_10px_rgba(181,245,41,0.3)]' : 'bg-slate-950 border-slate-700'}`}
+                      >
+                        <span className={`inline-block h-4 w-4 transform rounded-full transition-transform ${openPlayStatusSetting === 'active' ? 'translate-x-6 bg-dark-bg' : 'translate-x-1 bg-amber-400'}`} />
+                      </button>
+                      <span className={`text-[10px] font-black uppercase tracking-wider ${openPlayStatusSetting === 'active' ? 'text-brand-lime' : 'text-slate-400'}`}>Live</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <form onSubmit={handleSaveOpenPlayEvent} className="space-y-5 flex flex-col">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
+                {/* Event Title */}
+                <div className="space-y-1.5 md:col-span-2">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Event Title *</label>
+                  <input
+                    type="text"
+                    required
+                    value={openPlayTitle}
+                    onChange={(e) => setOpenPlayTitle(e.target.value)}
+                    placeholder="e.g. Friday Night Social Open Play"
+                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
+                  />
+                </div>
+
+                {/* Event Location */}
+                <div className="space-y-1.5 md:col-span-2">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Venue Location / Address</label>
+                  <input
+                    type="text"
+                    value={openPlayLocation}
+                    onChange={(e) => setOpenPlayLocation(e.target.value)}
+                    placeholder="e.g. 123 Sports Complex, Makati City"
+                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
+                  />
+                </div>
+
+                {/* DUPR RATING SPECIFICATION RADIO TOGGLE */}
+                <div className="space-y-2 md:col-span-2 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-dark-border">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                    <div>
+                      <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                        <Trophy className="w-3.5 h-3.5 text-brand-lime" /> DUPR Rating Session Status *
+                      </label>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Specify whether this Open Play session is registered and rated under DUPR.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-2">
+                    {/* Radio Option 1: Regular Open Play */}
+                    <div
+                      onClick={() => setIsDuprOpenPlay(false)}
+                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
+                        !isDuprOpenPlay
+                          ? 'bg-slate-800/80 border-slate-600 text-white shadow-md'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="text-xs font-black text-white flex items-center gap-1.5">
+                            🎾 Regular Open Play
+                          </span>
+                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                            !isDuprOpenPlay ? 'bg-slate-400 border-slate-400 text-slate-950' : 'border-slate-700 bg-slate-900'
+                          }`}>
+                            {!isDuprOpenPlay && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          Casual / Social Open Play. Match scores are played for fun and are not submitted to DUPR.
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Radio Option 2: DUPR Open Play */}
+                    <div
+                      onClick={() => setIsDuprOpenPlay(true)}
+                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
+                        isDuprOpenPlay
+                          ? 'bg-amber-500/10 border-amber-500 text-white shadow-lg shadow-amber-500/10'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <span className="text-xs font-black text-amber-400 flex items-center gap-1.5">
+                            ⚡ DUPR Rated Open Play
+                          </span>
+                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                            isDuprOpenPlay ? 'bg-amber-500 border-amber-500 text-slate-950' : 'border-slate-700 bg-slate-900'
+                          }`}>
+                            {isDuprOpenPlay && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          Official DUPR session. Matches played will be recorded and submitted to DUPR for player rating calculation.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Court Selection Section (Select 1, Multiple, or All Courts) */}
+                <div className="space-y-2 md:col-span-2 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-dark-border">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+                    <div>
+                      <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5 text-brand-lime" /> Assigned Venue Courts *
+                      </label>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Select 1 or more courts reserved for this Open Play session (e.g. 2 courts, 3 courts, or all courts).
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
+                      <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                        openPlayCourtIds.length > 0
+                          ? 'bg-brand-lime/10 border-brand-lime/30 text-brand-lime'
+                          : 'bg-red-500/10 border-red-500/30 text-red-400'
+                      }`}>
+                        {openPlayCourtIds.length} of {availableAdminCourts.length} Selected
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={handleSelectAllOpenPlayCourts}
+                        className="text-[11px] text-brand-lime hover:underline font-bold transition-all cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <span className="text-slate-600 text-xs">|</span>
+                      <button
+                        type="button"
+                        onClick={handleDeselectAllOpenPlayCourts}
+                        className="text-[11px] text-slate-400 hover:text-white font-bold transition-all cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Court Selection Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5 pt-1.5">
+                    {availableAdminCourts.map((court) => {
+                      const isSelected = openPlayCourtIds.includes(court.id);
+                      return (
+                        <div
+                          key={court.id}
+                          onClick={() => handleToggleOpenPlayCourt(court.id)}
+                          className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 select-none ${
+                            isSelected
+                              ? 'bg-brand-lime/10 border-brand-lime text-white shadow-sm shadow-brand-lime/5'
+                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className={`w-4 h-4 rounded-md border flex items-center justify-center transition-colors flex-shrink-0 ${
+                              isSelected ? 'bg-brand-lime border-brand-lime text-dark-bg' : 'border-slate-700 bg-slate-900'
+                            }`}>
+                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                            </div>
+                            <div className="truncate">
+                              <span className={`text-xs font-bold block truncate ${isSelected ? 'text-white' : 'text-slate-300'}`}>
+                                {court.name}
+                              </span>
+                              <span className="text-[10px] text-slate-500 block truncate">
+                                {court.type}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {openPlayCourtIds.length === 0 && (
+                    <p className="text-[11px] text-red-400 font-bold pt-1">
+                      ⚠️ Please select at least 1 court for this Open Play event.
+                    </p>
+                  )}
+                </div>
+
+                {/* Event Date */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Event Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={openPlayDate}
+                    onChange={(e) => setOpenPlayDate(e.target.value)}
+                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
+                  />
+                </div>
+
+                {/* Category */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Category</label>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsOpenPlayCategoryOpen(!isOpenPlayCategoryOpen);
+                        setIsOpenPlaySkillOpen(false);
+                        setIsOpenPlayGcashOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 bg-[#050711] border border-slate-800 rounded-xl p-3 text-xs font-semibold text-white focus:outline-none hover:border-brand-lime/50 transition-all cursor-pointer"
+                    >
+                      <span className="truncate">
+                        {openPlayCategory || 'Open to All'}
+                      </span>
+                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${isOpenPlayCategoryOpen ? 'rotate-180 text-brand-lime' : ''}`} />
+                    </button>
+
+                    {isOpenPlayCategoryOpen && (
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => setIsOpenPlayCategoryOpen(false)} />
+                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-1.5 z-50 animate-fade-in space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
+                          {['Open to All', 'Beginner', 'Intermediate', 'Advanced', 'Doubles', 'Singles'].map((cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => {
+                                setOpenPlayCategory(cat as any);
+                                setIsOpenPlayCategoryOpen(false);
+                              }}
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
+                                openPlayCategory === cat ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              <span className="truncate">{cat}</span>
+                              {openPlayCategory === cat && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Skill Level */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Skill Level Rating</label>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsOpenPlaySkillOpen(!isOpenPlaySkillOpen);
+                        setIsOpenPlayCategoryOpen(false);
+                        setIsOpenPlayGcashOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 bg-[#050711] border border-slate-800 rounded-xl p-3 text-xs font-semibold text-white focus:outline-none hover:border-brand-lime/50 transition-all cursor-pointer"
+                    >
+                      <span className="truncate">
+                        {openPlaySkillLevel || 'All Skill Levels'}
+                      </span>
+                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${isOpenPlaySkillOpen ? 'rotate-180 text-brand-lime' : ''}`} />
+                    </button>
+
+                    {isOpenPlaySkillOpen && (
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => setIsOpenPlaySkillOpen(false)} />
+                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-1.5 z-50 animate-fade-in space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
+                          {[
+                            'All Skill Levels',
+                            '2.0 - 2.5 (Beginner)',
+                            '3.0 - 3.5 (Intermediate)',
+                            '3.5 - 4.0 (Advanced)',
+                            '4.0+ (Competitive / DUPR)'
+                          ].map((lvl) => (
+                            <button
+                              key={lvl}
+                              type="button"
+                              onClick={() => {
+                                setOpenPlaySkillLevel(lvl);
+                                setIsOpenPlaySkillOpen(false);
+                              }}
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
+                                openPlaySkillLevel === lvl ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              <span className="truncate">{lvl}</span>
+                              {openPlaySkillLevel === lvl && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Host Contact Phone Number */}
+                <div className="space-y-1.5 md:col-span-2">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
+                    <span>Host / Organizer Contact Phone Number</span>
+                    <span className="text-[10px] text-brand-lime font-normal">Pre-filled from Venue Profile</span>
+                  </label>
+                  <input
+                    type="tel"
+                    value={openPlayHostPhone}
+                    onChange={(e) => setOpenPlayHostPhone(e.target.value)}
+                    placeholder="e.g. +63 917 123 4567"
+                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
+                  />
+                </div>
+
+                {/* Time Slots */}
+                <div className="md:col-span-2 grid grid-cols-2 gap-2.5 sm:gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Start Time</label>
+                    <input
+                      type="time"
+                      value={openPlayStartTime}
+                      onChange={(e) => setOpenPlayStartTime(e.target.value)}
+                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3.5 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">End Time</label>
+                    <input
+                      type="time"
+                      value={openPlayEndTime}
+                      onChange={(e) => setOpenPlayEndTime(e.target.value)}
+                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3.5 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* 3 COURT ROTATION & PLAY FORMAT RULE OPTIONS */}
+                <div className="space-y-2 md:col-span-2 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-dark-border">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                    <div>
+                      <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
+                        <Repeat className="w-3.5 h-3.5 text-brand-lime" /> Paddle Rotation & Court Rules (3 Options) *
+                      </label>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Select the court rotation rule for players after each completed match.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3 pt-2">
+                    {/* Option 1: Winners Stay */}
+                    <div
+                      onClick={() => setOpenPlayRotationRule('winners_stay')}
+                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
+                        openPlayRotationRule === 'winners_stay'
+                          ? 'bg-brand-lime/10 border-brand-lime text-white shadow-lg shadow-brand-lime/5'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-xs font-black text-white flex items-center gap-1.5">
+                            👑 Winners Stay (King of Court)
+                          </span>
+                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                            openPlayRotationRule === 'winners_stay' ? 'bg-brand-lime border-brand-lime text-dark-bg' : 'border-slate-700 bg-slate-900'
+                          }`}>
+                            {openPlayRotationRule === 'winners_stay' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          Winning team stays on court (max 2 consecutive games cap). Losers rotate off into the waiting paddle stack.
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold text-brand-lime uppercase tracking-wider mt-3 block">
+                        • Standard Open Play
+                      </span>
+                    </div>
+
+                    {/* Option 2: All 4 Rotate */}
+                    <div
+                      onClick={() => setOpenPlayRotationRule('all_4_rotate')}
+                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
+                        openPlayRotationRule === 'all_4_rotate'
+                          ? 'bg-blue-500/10 border-blue-500 text-white shadow-lg shadow-blue-500/5'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-xs font-black text-white flex items-center gap-1.5">
+                            🔄 All 4 Players Rotate Off
+                          </span>
+                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                            openPlayRotationRule === 'all_4_rotate' ? 'bg-blue-500 border-blue-500 text-white' : 'border-slate-700 bg-slate-900'
+                          }`}>
+                            {openPlayRotationRule === 'all_4_rotate' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          All 4 players (winners and losers) leave the court after each game, replacing the entire court with the next 4 players in queue.
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wider mt-3 block">
+                        • Full Court Rotation
+                      </span>
+                    </div>
+
+                    {/* Option 3: Split Winners & Rotate */}
+                    <div
+                      onClick={() => setOpenPlayRotationRule('split_winners')}
+                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
+                        openPlayRotationRule === 'split_winners'
+                          ? 'bg-purple-500/10 border-purple-500 text-white shadow-lg shadow-purple-500/5'
+                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-xs font-black text-white flex items-center gap-1.5">
+                            🔀 Split Winners & Mix Partners
+                          </span>
+                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
+                            openPlayRotationRule === 'split_winners' ? 'bg-purple-500 border-purple-500 text-white' : 'border-slate-700 bg-slate-900'
+                          }`}>
+                            {openPlayRotationRule === 'split_winners' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-relaxed">
+                          Winners split up and play as opponents in the next match with incoming new partners from the queue.
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold text-purple-400 uppercase tracking-wider mt-3 block">
+                        • Social Mix & Match
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* RECURRING / LOOPING EVENT SCHEDULE */}
+                {!editingOpenPlay && (
+                  <div className="md:col-span-2 p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Repeat className="w-4 h-4 text-brand-lime" />
+                        <div>
+                          <label className="text-xs font-bold text-white uppercase tracking-wider block">
+                            Repeat this Event (Recurring Weekly Loop)
+                          </label>
+                          <span className="text-[10px] text-slate-400">
+                            Automatically create scheduled sessions every week (e.g. Every Tuesday, Saturday, or custom days).
+                          </span>
+                        </div>
+                      </div>
+
+                      <label className="relative inline-flex items-center cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isRecurringEnabled}
+                          onChange={(e) => setIsRecurringEnabled(e.target.checked)}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-450 after:border-slate-350 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-lime peer-checked:after:bg-dark-bg peer-checked:after:border-brand-lime"></div>
+                      </label>
+                    </div>
+
+                    {isRecurringEnabled && (
+                      <div className="pt-2 border-t border-slate-800/80 space-y-3 animate-fade-in">
+                        {/* Days of Week Selector */}
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1.5">
+                            Select Repeat Day(s) of the Week:
+                          </label>
+                          <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+                            {[
+                              { id: 'monday', label: 'Mon' },
+                              { id: 'tuesday', label: 'Tue' },
+                              { id: 'wednesday', label: 'Wed' },
+                              { id: 'thursday', label: 'Thu' },
+                              { id: 'friday', label: 'Fri' },
+                              { id: 'saturday', label: 'Sat' },
+                              { id: 'sunday', label: 'Sun' },
+                            ].map(day => {
+                              const isDaySelected = recurringDays.includes(day.id);
+                              return (
+                                <button
+                                  key={day.id}
+                                  type="button"
+                                  onClick={() => handleToggleRecurringDay(day.id)}
+                                  className={`py-2 px-0.5 sm:px-2 text-[10px] sm:text-xs font-black uppercase rounded-lg sm:rounded-xl transition-all cursor-pointer border ${
+                                    isDaySelected
+                                      ? 'bg-brand-lime text-dark-bg border-brand-lime shadow-sm'
+                                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700 hover:text-white'
+                                  }`}
+                                >
+                                  {day.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Recurrence Duration (Weeks) */}
+                        <div>
+                          <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1.5">
+                            Recurrence Duration:
+                          </label>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {[
+                              { weeks: 2, label: '2 Weeks' },
+                              { weeks: 4, label: '4 Weeks (1 Mo)' },
+                              { weeks: 8, label: '8 Weeks (2 Mo)' },
+                              { weeks: 12, label: '12 Weeks (3 Mo)' },
+                            ].map(preset => (
+                              <button
+                                key={preset.weeks}
+                                type="button"
+                                onClick={() => setRecurringWeeksCount(preset.weeks)}
+                                className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                                  recurringWeeksCount === preset.weeks
+                                    ? 'bg-brand-lime/15 border-brand-lime text-brand-lime font-black'
+                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-white'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Dynamic Live Preview Box */}
+                        {(() => {
+                          const previewDates = calculateRecurringDates(openPlayDate, recurringDays, recurringWeeksCount);
+                          return (
+                            <div className="p-3 rounded-xl bg-brand-lime/10 border border-brand-lime/30 text-brand-lime text-xs font-medium flex items-center gap-2">
+                              <CalendarCheck className="w-4 h-4 flex-shrink-0" />
+                              <span>
+                                <strong>Will generate {previewDates.length} scheduled sessions</strong> ({previewDates.slice(0, 3).join(', ')}{previewDates.length > 3 ? ` + ${previewDates.length - 3} more` : ''})
+                              </span>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Registration Fee & Capacity (Compact Side-by-Side 2-Cols on Mobile & Desktop) */}
+                <div className="md:col-span-2 grid grid-cols-2 gap-2.5 sm:gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider truncate block">Fee (₱ PHP)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={openPlayFee}
+                      onChange={(e) => setOpenPlayFee(Number(e.target.value))}
+                      placeholder="250"
+                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider truncate block">Capacity (Max)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={openPlayMaxParticipants}
+                      onChange={(e) => setOpenPlayMaxParticipants(Number(e.target.value))}
+                      placeholder="16"
+                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* PAYMENT METHOD SELECTOR (GCash Account Selection) */}
+                <div className="space-y-1.5 md:col-span-2">
+                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
+                    <span>Payment Method / Recipient GCash Account *</span>
+                    <span className="text-[10px] text-brand-lime normal-case">Loaded from Checkout Settings</span>
+                  </label>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsOpenPlayGcashOpen(!isOpenPlayGcashOpen);
+                        setIsOpenPlayCategoryOpen(false);
+                        setIsOpenPlaySkillOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 bg-[#050711] border border-slate-800 rounded-xl p-3 text-xs font-semibold text-white focus:outline-none hover:border-brand-lime/50 transition-all cursor-pointer"
+                    >
+                      <span className="truncate">
+                        {(() => {
+                          if (openPlayGcashAccountId === 'global') {
+                            return `${globalGcashNameSetting || 'Global Account'} — (${globalGcashNumberSetting}) [Global Fallback]`;
+                          }
+                          const found = personalAccounts.find(acc => acc.id === openPlayGcashAccountId);
+                          if (found) {
+                            return `${found.paymentName ? `${found.paymentName} — ` : ''}${found.gcashName} (${found.gcashNumber})`;
+                          }
+                          if (personalAccounts.length > 0) {
+                            const first = personalAccounts[0];
+                            return `${first.paymentName ? `${first.paymentName} — ` : ''}${first.gcashName} (${first.gcashNumber})`;
+                          }
+                          return 'Select GCash Payment Destination';
+                        })()}
+                      </span>
+                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${isOpenPlayGcashOpen ? 'rotate-180 text-brand-lime' : ''}`} />
+                    </button>
+
+                    {isOpenPlayGcashOpen && (
+                      <>
+                        <div className="fixed inset-0 z-40" onClick={() => setIsOpenPlayGcashOpen(false)} />
+                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-1.5 z-50 animate-fade-in space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
+                          {personalAccounts.map((acc) => {
+                            const labelText = `${acc.paymentName ? `${acc.paymentName} — ` : ''}${acc.gcashName} (${acc.gcashNumber})`;
+                            const isSelected = openPlayGcashAccountId === acc.id || (!openPlayGcashAccountId && personalAccounts[0]?.id === acc.id);
+                            return (
+                              <button
+                                key={acc.id}
+                                type="button"
+                                onClick={() => {
+                                  setOpenPlayGcashAccountId(acc.id);
+                                  setIsOpenPlayGcashOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
+                                  isSelected ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
+                                }`}
+                              >
+                                <span className="truncate">{labelText}</span>
+                                {isSelected && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
+                              </button>
+                            );
+                          })}
+                          {(globalGcashNameSetting || globalGcashNumberSetting) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenPlayGcashAccountId('global');
+                                setIsOpenPlayGcashOpen(false);
+                              }}
+                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
+                                openPlayGcashAccountId === 'global' ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              <span className="truncate">{globalGcashNameSetting || 'Global Account'} — ({globalGcashNumberSetting}) [Global Fallback]</span>
+                              {openPlayGcashAccountId === 'global' && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Poster Image Upload (Matching Court Photos Upload Style 1:1) */}
+                <div className="space-y-3 md:col-span-2 text-left">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                    <label className="text-xs font-extrabold text-white uppercase tracking-wider">
+                      Poster Image Upload <span className="text-slate-500 font-normal">(Optional)</span>
+                    </label>
+                    {openPlayPosterUrl && (
+                      <span className="text-[10px] font-bold text-brand-lime uppercase tracking-widest bg-brand-lime/10 px-2 py-0.5 rounded border border-brand-lime/30">
+                        Poster Attached
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Drag and Drop Zone */}
+                  <div
+                    onDragEnter={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPosterDragActive(true);
+                    }}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPosterDragActive(true);
+                    }}
+                    onDragLeave={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPosterDragActive(false);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setPosterDragActive(false);
+                      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                        processOpenPlayPosterFile(e.dataTransfer.files[0]);
+                      }
+                    }}
+                    className={`w-full flex flex-col items-center justify-center border-2 border-dashed rounded-xl py-6 px-4 cursor-pointer transition-all relative ${
+                      posterDragActive 
+                        ? 'border-brand-lime bg-brand-lime/10' 
+                        : 'border-dark-border hover:border-brand-lime hover:bg-slate-900/30'
+                    }`}
+                  >
+                    <svg className="w-8 h-8 text-slate-400 mb-2 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <span className="text-xs font-bold text-slate-300 text-center">Drag & Drop Event Poster image here</span>
+                    <span className="text-[11px] text-slate-500 mt-0.5 mb-2.5">Or choose an image file from your device</span>
+                    
+                    <label className="px-4 py-2 bg-slate-800 border border-slate-700 text-white rounded-lg text-xs font-bold hover:bg-slate-750 transition-all cursor-pointer flex items-center gap-1.5 shadow-sm">
+                      <Upload className="w-3.5 h-3.5 text-brand-lime" />
+                      <span>{openPlayPosterUrl ? 'Change Poster File' : 'Browse Poster File'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={(e) => e.target.files?.[0] && processOpenPlayPosterFile(e.target.files[0])}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Poster Preview Card */}
+                  {openPlayPosterUrl && (
+                    <div className="space-y-1.5 pt-1">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">Active Event Poster Preview</span>
+                      <div className="relative group rounded-xl overflow-hidden border border-brand-lime ring-2 ring-brand-lime/25 shadow-lg max-w-sm aspect-video bg-slate-950 flex items-center justify-center transition-all">
+                        <img src={openPlayPosterUrl} alt="Event Poster Preview" className="w-full h-full object-cover select-none" />
+                        
+                        {/* Hover Overlay (Desktop) */}
+                        <div className="hidden sm:flex absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex-col justify-between p-2.5">
+                          <div className="flex justify-between items-center w-full">
+                            <span className="text-[10px] font-extrabold uppercase bg-brand-lime text-dark-bg px-2 py-0.5 rounded">
+                              Event Banner
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setOpenPlayPosterUrl('')}
+                              className="p-1 rounded bg-red-950/85 border border-red-900/30 text-red-400 hover:bg-red-600 hover:text-white cursor-pointer transition-all ml-auto"
+                              title="Remove Poster"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          
+                          <div className="mt-auto">
+                            <label className="w-full py-1.5 px-3 bg-slate-900/90 border border-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5">
+                              <Upload className="w-3 h-3 text-brand-lime" />
+                              <span>Upload Different Poster</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => e.target.files?.[0] && processOpenPlayPosterFile(e.target.files[0])}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Visible Mobile/Tablet Touch Actions (No hover required) */}
+                      <div className="flex sm:hidden items-center gap-2 max-w-sm pt-1">
+                        <label className="flex-1 py-1.5 px-3 bg-slate-900 border border-slate-700 text-slate-200 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                          <Upload className="w-3 h-3 text-brand-lime" />
+                          <span>Change</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => e.target.files?.[0] && processOpenPlayPosterFile(e.target.files[0])}
+                            className="hidden"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setOpenPlayPosterUrl('')}
+                          className="py-1.5 px-3 rounded-lg bg-red-950/80 border border-red-900/40 text-red-400 text-[11px] font-bold cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Rules & Guidelines Posters (Up to 3) */}
+                <div className="md:col-span-2">
+                  <OpenPlayRulesPostersManager
+                    posters={openPlayRulesPosters}
+                    onChange={setOpenPlayRulesPosters}
+                    maxPosters={3}
+                  />
+                </div>
+
+                {/* Description & Venue Rules */}
+                <div className="space-y-2 md:col-span-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-brand-lime" /> Description, Play Format & Venue House Rules
+                    </label>
+                    
+                    {/* Quick Rules Auto-Fill Presets */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const openPlayTemplate = `🎾 PLAY FORMAT & ROTATION:
+• Paddle Stack System: Winner stays 2 games max, then rotates back into paddle rack.
+• Game Scoring: First to 11 points (win by 2) or 12-minute time cap per match.
+• All skill levels welcome - games arranged by ladder rotation.
+
+👟 VENUE HOUSE RULES:
+• Footwear: Non-marking court shoes mandatory on pickleball surfaces.
+• Arrive 10-15 minutes prior to session start for court assignment.
+• Hydration: Water refill stations available on-site. Bring a reusable bottle.
+
+🎒 EQUIPMENT & GEAR:
+• Tournament balls provided by venue.
+• Demo paddles available for rent at reception desk.`;
+
+                          setOpenPlayDescription(prev => prev.trim() ? `${prev}\n\n${openPlayTemplate}` : openPlayTemplate);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-brand-lime/10 border border-brand-lime/30 text-brand-lime hover:bg-brand-lime hover:text-dark-bg text-[11px] font-extrabold transition-all flex items-center gap-1 cursor-pointer"
+                      >
+                        <Sparkles className="w-3 h-3" /> Auto-Fill Standard Open Play Rules
+                      </button>
+
+                      {policyRules && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenPlayDescription(prev => prev.trim() ? `${prev}\n\n📋 VENUE HOUSE RULES:\n${policyRules}` : `📋 VENUE HOUSE RULES:\n${policyRules}`);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:border-brand-lime text-[11px] font-extrabold transition-all flex items-center gap-1 cursor-pointer"
+                        >
+                          📋 Import Saved Court Rules
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <textarea
+                    rows={5}
+                    value={openPlayDescription}
+                    onChange={(e) => setOpenPlayDescription(e.target.value)}
+                    placeholder="Provide full details about play format (e.g., King of the Court, round-robin, paddle stack rotation), skill level expectations, venue house rules, footwear, and equipment guidelines..."
+                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all resize-y min-h-[120px] leading-relaxed"
+                  ></textarea>
+                </div>
+              </div>
+
+              {/* PAGE FOOTER */}
+                <div className="pt-4 border-t border-dark-border flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={handleCloseOpenPlayForm}
+                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 transition-all cursor-pointer text-center"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingOpenPlay || actionLoading !== null}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-brand-lime text-dark-bg font-extrabold text-xs uppercase tracking-wider hover:bg-[#a6e224] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-brand-lime/10 active:scale-95 disabled:opacity-50"
+                  >
+                    {isSubmittingOpenPlay || actionLoading ? <Loader2 className="w-4 h-4 animate-spin text-dark-bg" /> : <Check className="w-4 h-4" />}
+                    <span>{editingOpenPlay ? 'Save Changes' : 'Create Session'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          ) : (
             <AdminOpenPlayTab
               key={openPlayResetKey}
               events={effectiveAdminOpenPlayEvents}
@@ -8358,7 +9270,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               isSuperAdmin={isSuperAdmin}
               companies={companies}
             />
-          )}
+          ))}
 
           {activeTab === 'match_matrix' && (
             <AdminMatchMatrixTab
@@ -12257,923 +13169,6 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
                     'Save Changes'
                   )}
                 </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* OPEN PLAY EVENT CREATION / EDIT MODAL */}
-      {openPlayModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 lg:p-8 bg-black/85 backdrop-blur-md overflow-y-auto animate-fade-in">
-          <div className="glass-panel border border-slate-800 rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 md:p-8 max-w-5xl w-full text-left relative shadow-2xl bg-dark-bg max-h-[96vh] sm:max-h-[90vh] flex flex-col animate-scale-up">
-            {/* STICKY HEADER */}
-            <div className="sticky top-0 z-20 bg-dark-bg/95 backdrop-blur-md pb-3.5 border-b border-dark-border mb-4 -mx-3.5 sm:-mx-6 md:-mx-8 px-3.5 sm:px-6 md:px-8 pt-0.5 flex-shrink-0">
-              <div className="flex items-start sm:items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 truncate">
-                    <Trophy className="w-5 h-5 text-brand-lime shrink-0" />
-                    <span className="truncate">{editingOpenPlay ? 'Edit Open Play Event' : 'Create Open Play Registration'}</span>
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-slate-400 mt-1 line-clamp-1 sm:line-clamp-none">
-                    Configure event details, category, poster image, and choose payment GCash account.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-                  {/* Draft vs Live Switch Toggle Beside Close Button */}
-                  <div
-                    onClick={() => setOpenPlayStatusSetting(prev => prev === 'draft' ? 'active' : 'draft')}
-                    className="flex items-center gap-1.5 sm:gap-2.5 bg-slate-900/90 border border-slate-800 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl sm:rounded-2xl shadow-inner cursor-pointer select-none hover:border-slate-700 transition-all"
-                    title={openPlayStatusSetting === 'draft' ? 'Click to Publish Event Live' : 'Click to Save as Draft (Hidden)'}
-                  >
-                    <span className={`text-[9px] sm:text-[10px] font-black uppercase tracking-wider ${
-                      openPlayStatusSetting === 'draft' ? 'text-amber-400' : 'text-slate-400'
-                    }`}>
-                      Draft
-                    </span>
-
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); setOpenPlayStatusSetting(prev => prev === 'draft' ? 'active' : 'draft'); }}
-                      className={`relative inline-flex h-5 w-9 sm:h-6 sm:w-11 items-center rounded-full transition-all cursor-pointer border ${
-                        openPlayStatusSetting === 'active' ? 'bg-brand-lime border-brand-lime shadow-[0_0_10px_rgba(181,245,41,0.3)]' : 'bg-slate-950 border-slate-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 sm:h-4 sm:w-4 transform rounded-full transition-transform ${
-                          openPlayStatusSetting === 'active' ? 'translate-x-4 sm:translate-x-6 bg-dark-bg' : 'translate-x-0.5 sm:translate-x-1 bg-amber-400'
-                        }`}
-                      />
-                    </button>
-
-                    <span className={`text-[9px] sm:text-[10px] font-black uppercase tracking-wider ${
-                      openPlayStatusSetting === 'active' ? 'text-brand-lime' : 'text-slate-400'
-                    }`}>
-                      Live
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setOpenPlayModalOpen(false)}
-                    className="p-1.5 sm:p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                    title="Close Dialog"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <form onSubmit={handleSaveOpenPlayEvent} className="space-y-4 sm:space-y-5 flex-1 overflow-y-auto overscroll-contain pr-1 sm:pr-2 custom-scrollbar flex flex-col">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4">
-                {/* Event Title */}
-                <div className="space-y-1.5 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Event Title *</label>
-                  <input
-                    type="text"
-                    required
-                    value={openPlayTitle}
-                    onChange={(e) => setOpenPlayTitle(e.target.value)}
-                    placeholder="e.g. Friday Night Social Open Play"
-                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
-                  />
-                </div>
-
-                {/* Event Location */}
-                <div className="space-y-1.5 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Venue Location / Address</label>
-                  <input
-                    type="text"
-                    value={openPlayLocation}
-                    onChange={(e) => setOpenPlayLocation(e.target.value)}
-                    placeholder="e.g. 123 Sports Complex, Makati City"
-                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
-                  />
-                </div>
-
-                {/* DUPR RATING SPECIFICATION RADIO TOGGLE */}
-                <div className="space-y-2 md:col-span-2 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-dark-border">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                    <div>
-                      <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                        <Trophy className="w-3.5 h-3.5 text-brand-lime" /> DUPR Rating Session Status *
-                      </label>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Specify whether this Open Play session is registered and rated under DUPR.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-2">
-                    {/* Radio Option 1: Regular Open Play */}
-                    <div
-                      onClick={() => setIsDuprOpenPlay(false)}
-                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
-                        !isDuprOpenPlay
-                          ? 'bg-slate-800/80 border-slate-600 text-white shadow-md'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="text-xs font-black text-white flex items-center gap-1.5">
-                            🎾 Regular Open Play
-                          </span>
-                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
-                            !isDuprOpenPlay ? 'bg-slate-400 border-slate-400 text-slate-950' : 'border-slate-700 bg-slate-900'
-                          }`}>
-                            {!isDuprOpenPlay && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
-                          Casual / Social Open Play. Match scores are played for fun and are not submitted to DUPR.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Radio Option 2: DUPR Open Play */}
-                    <div
-                      onClick={() => setIsDuprOpenPlay(true)}
-                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
-                        isDuprOpenPlay
-                          ? 'bg-amber-500/10 border-amber-500 text-white shadow-lg shadow-amber-500/10'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="text-xs font-black text-amber-400 flex items-center gap-1.5">
-                            ⚡ DUPR Rated Open Play
-                          </span>
-                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
-                            isDuprOpenPlay ? 'bg-amber-500 border-amber-500 text-slate-950' : 'border-slate-700 bg-slate-900'
-                          }`}>
-                            {isDuprOpenPlay && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
-                          Official DUPR session. Matches played will be recorded and submitted to DUPR for player rating calculation.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Court Selection Section (Select 1, Multiple, or All Courts) */}
-                <div className="space-y-2 md:col-span-2 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-dark-border">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
-                    <div>
-                      <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-brand-lime" /> Assigned Venue Courts *
-                      </label>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Select 1 or more courts reserved for this Open Play session (e.g. 2 courts, 3 courts, or all courts).
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
-                      <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
-                        openPlayCourtIds.length > 0
-                          ? 'bg-brand-lime/10 border-brand-lime/30 text-brand-lime'
-                          : 'bg-red-500/10 border-red-500/30 text-red-400'
-                      }`}>
-                        {openPlayCourtIds.length} of {availableAdminCourts.length} Selected
-                      </span>
-
-                      <button
-                        type="button"
-                        onClick={handleSelectAllOpenPlayCourts}
-                        className="text-[11px] text-brand-lime hover:underline font-bold transition-all cursor-pointer"
-                      >
-                        Select All
-                      </button>
-                      <span className="text-slate-600 text-xs">|</span>
-                      <button
-                        type="button"
-                        onClick={handleDeselectAllOpenPlayCourts}
-                        className="text-[11px] text-slate-400 hover:text-white font-bold transition-all cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Court Selection Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-2.5 pt-1.5">
-                    {availableAdminCourts.map((court) => {
-                      const isSelected = openPlayCourtIds.includes(court.id);
-                      return (
-                        <div
-                          key={court.id}
-                          onClick={() => handleToggleOpenPlayCourt(court.id)}
-                          className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 select-none ${
-                            isSelected
-                              ? 'bg-brand-lime/10 border-brand-lime text-white shadow-sm shadow-brand-lime/5'
-                              : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className={`w-4 h-4 rounded-md border flex items-center justify-center transition-colors flex-shrink-0 ${
-                              isSelected ? 'bg-brand-lime border-brand-lime text-dark-bg' : 'border-slate-700 bg-slate-900'
-                            }`}>
-                              {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
-                            </div>
-                            <div className="truncate">
-                              <span className={`text-xs font-bold block truncate ${isSelected ? 'text-white' : 'text-slate-300'}`}>
-                                {court.name}
-                              </span>
-                              <span className="text-[10px] text-slate-500 block truncate">
-                                {court.type}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {openPlayCourtIds.length === 0 && (
-                    <p className="text-[11px] text-red-400 font-bold pt-1">
-                      ⚠️ Please select at least 1 court for this Open Play event.
-                    </p>
-                  )}
-                </div>
-
-                {/* Event Date */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Event Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={openPlayDate}
-                    onChange={(e) => setOpenPlayDate(e.target.value)}
-                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
-                  />
-                </div>
-
-                {/* Category */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Category</label>
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsOpenPlayCategoryOpen(!isOpenPlayCategoryOpen);
-                        setIsOpenPlaySkillOpen(false);
-                        setIsOpenPlayGcashOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 bg-[#050711] border border-slate-800 rounded-xl p-3 text-xs font-semibold text-white focus:outline-none hover:border-brand-lime/50 transition-all cursor-pointer"
-                    >
-                      <span className="truncate">
-                        {openPlayCategory || 'Open to All'}
-                      </span>
-                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${isOpenPlayCategoryOpen ? 'rotate-180 text-brand-lime' : ''}`} />
-                    </button>
-
-                    {isOpenPlayCategoryOpen && (
-                      <>
-                        <div className="fixed inset-0 z-40" onClick={() => setIsOpenPlayCategoryOpen(false)} />
-                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-1.5 z-50 animate-fade-in space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
-                          {['Open to All', 'Beginner', 'Intermediate', 'Advanced', 'Doubles', 'Singles'].map((cat) => (
-                            <button
-                              key={cat}
-                              type="button"
-                              onClick={() => {
-                                setOpenPlayCategory(cat as any);
-                                setIsOpenPlayCategoryOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
-                                openPlayCategory === cat ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
-                              }`}
-                            >
-                              <span className="truncate">{cat}</span>
-                              {openPlayCategory === cat && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Skill Level */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Skill Level Rating</label>
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsOpenPlaySkillOpen(!isOpenPlaySkillOpen);
-                        setIsOpenPlayCategoryOpen(false);
-                        setIsOpenPlayGcashOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 bg-[#050711] border border-slate-800 rounded-xl p-3 text-xs font-semibold text-white focus:outline-none hover:border-brand-lime/50 transition-all cursor-pointer"
-                    >
-                      <span className="truncate">
-                        {openPlaySkillLevel || 'All Skill Levels'}
-                      </span>
-                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${isOpenPlaySkillOpen ? 'rotate-180 text-brand-lime' : ''}`} />
-                    </button>
-
-                    {isOpenPlaySkillOpen && (
-                      <>
-                        <div className="fixed inset-0 z-40" onClick={() => setIsOpenPlaySkillOpen(false)} />
-                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-1.5 z-50 animate-fade-in space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
-                          {[
-                            'All Skill Levels',
-                            '2.0 - 2.5 (Beginner)',
-                            '3.0 - 3.5 (Intermediate)',
-                            '3.5 - 4.0 (Advanced)',
-                            '4.0+ (Competitive / DUPR)'
-                          ].map((lvl) => (
-                            <button
-                              key={lvl}
-                              type="button"
-                              onClick={() => {
-                                setOpenPlaySkillLevel(lvl);
-                                setIsOpenPlaySkillOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
-                                openPlaySkillLevel === lvl ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
-                              }`}
-                            >
-                              <span className="truncate">{lvl}</span>
-                              {openPlaySkillLevel === lvl && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Host Contact Phone Number */}
-                <div className="space-y-1.5 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
-                    <span>Host / Organizer Contact Phone Number</span>
-                    <span className="text-[10px] text-brand-lime font-normal">Pre-filled from Venue Profile</span>
-                  </label>
-                  <input
-                    type="tel"
-                    value={openPlayHostPhone}
-                    onChange={(e) => setOpenPlayHostPhone(e.target.value)}
-                    placeholder="e.g. +63 917 123 4567"
-                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all"
-                  />
-                </div>
-
-                {/* Time Slots */}
-                <div className="md:col-span-2 grid grid-cols-2 gap-2.5 sm:gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">Start Time</label>
-                    <input
-                      type="time"
-                      value={openPlayStartTime}
-                      onChange={(e) => setOpenPlayStartTime(e.target.value)}
-                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3.5 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider">End Time</label>
-                    <input
-                      type="time"
-                      value={openPlayEndTime}
-                      onChange={(e) => setOpenPlayEndTime(e.target.value)}
-                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3.5 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
-                    />
-                  </div>
-                </div>
-
-                {/* 3 COURT ROTATION & PLAY FORMAT RULE OPTIONS */}
-                <div className="space-y-2 md:col-span-2 p-3 sm:p-4 rounded-2xl bg-slate-900/90 border border-dark-border">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                    <div>
-                      <label className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                        <Repeat className="w-3.5 h-3.5 text-brand-lime" /> Paddle Rotation & Court Rules (3 Options) *
-                      </label>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Select the court rotation rule for players after each completed match.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3 pt-2">
-                    {/* Option 1: Winners Stay */}
-                    <div
-                      onClick={() => setOpenPlayRotationRule('winners_stay')}
-                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
-                        openPlayRotationRule === 'winners_stay'
-                          ? 'bg-brand-lime/10 border-brand-lime text-white shadow-lg shadow-brand-lime/5'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-xs font-black text-white flex items-center gap-1.5">
-                            👑 Winners Stay (King of Court)
-                          </span>
-                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
-                            openPlayRotationRule === 'winners_stay' ? 'bg-brand-lime border-brand-lime text-dark-bg' : 'border-slate-700 bg-slate-900'
-                          }`}>
-                            {openPlayRotationRule === 'winners_stay' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
-                          Winning team stays on court (max 2 consecutive games cap). Losers rotate off into the waiting paddle stack.
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-bold text-brand-lime uppercase tracking-wider mt-3 block">
-                        • Standard Open Play
-                      </span>
-                    </div>
-
-                    {/* Option 2: All 4 Rotate */}
-                    <div
-                      onClick={() => setOpenPlayRotationRule('all_4_rotate')}
-                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
-                        openPlayRotationRule === 'all_4_rotate'
-                          ? 'bg-blue-500/10 border-blue-500 text-white shadow-lg shadow-blue-500/5'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-xs font-black text-white flex items-center gap-1.5">
-                            🔄 All 4 Players Rotate Off
-                          </span>
-                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
-                            openPlayRotationRule === 'all_4_rotate' ? 'bg-blue-500 border-blue-500 text-white' : 'border-slate-700 bg-slate-900'
-                          }`}>
-                            {openPlayRotationRule === 'all_4_rotate' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
-                          All 4 players (winners and losers) leave the court after each game, replacing the entire court with the next 4 players in queue.
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wider mt-3 block">
-                        • Full Court Rotation
-                      </span>
-                    </div>
-
-                    {/* Option 3: Split Winners & Rotate */}
-                    <div
-                      onClick={() => setOpenPlayRotationRule('split_winners')}
-                      className={`p-3 sm:p-3.5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between select-none ${
-                        openPlayRotationRule === 'split_winners'
-                          ? 'bg-purple-500/10 border-purple-500 text-white shadow-lg shadow-purple-500/5'
-                          : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <span className="text-xs font-black text-white flex items-center gap-1.5">
-                            🔀 Split Winners & Mix Partners
-                          </span>
-                          <div className={`w-4 h-4 rounded-full border flex items-center justify-center flex-shrink-0 ${
-                            openPlayRotationRule === 'split_winners' ? 'bg-purple-500 border-purple-500 text-white' : 'border-slate-700 bg-slate-900'
-                          }`}>
-                            {openPlayRotationRule === 'split_winners' && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-slate-400 leading-relaxed">
-                          Winners split up and play as opponents in the next match with incoming new partners from the queue.
-                        </p>
-                      </div>
-                      <span className="text-[10px] font-bold text-purple-400 uppercase tracking-wider mt-3 block">
-                        • Social Mix & Match
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* RECURRING / LOOPING EVENT SCHEDULE */}
-                {!editingOpenPlay && (
-                  <div className="md:col-span-2 p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Repeat className="w-4 h-4 text-brand-lime" />
-                        <div>
-                          <label className="text-xs font-bold text-white uppercase tracking-wider block">
-                            Repeat this Event (Recurring Weekly Loop)
-                          </label>
-                          <span className="text-[10px] text-slate-400">
-                            Automatically create scheduled sessions every week (e.g. Every Tuesday, Saturday, or custom days).
-                          </span>
-                        </div>
-                      </div>
-
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={isRecurringEnabled}
-                          onChange={(e) => setIsRecurringEnabled(e.target.checked)}
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-450 after:border-slate-350 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-brand-lime peer-checked:after:bg-dark-bg peer-checked:after:border-brand-lime"></div>
-                      </label>
-                    </div>
-
-                    {isRecurringEnabled && (
-                      <div className="pt-2 border-t border-slate-800/80 space-y-3 animate-fade-in">
-                        {/* Days of Week Selector */}
-                        <div>
-                          <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1.5">
-                            Select Repeat Day(s) of the Week:
-                          </label>
-                          <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
-                            {[
-                              { id: 'monday', label: 'Mon' },
-                              { id: 'tuesday', label: 'Tue' },
-                              { id: 'wednesday', label: 'Wed' },
-                              { id: 'thursday', label: 'Thu' },
-                              { id: 'friday', label: 'Fri' },
-                              { id: 'saturday', label: 'Sat' },
-                              { id: 'sunday', label: 'Sun' },
-                            ].map(day => {
-                              const isDaySelected = recurringDays.includes(day.id);
-                              return (
-                                <button
-                                  key={day.id}
-                                  type="button"
-                                  onClick={() => handleToggleRecurringDay(day.id)}
-                                  className={`py-2 px-0.5 sm:px-2 text-[10px] sm:text-xs font-black uppercase rounded-lg sm:rounded-xl transition-all cursor-pointer border ${
-                                    isDaySelected
-                                      ? 'bg-brand-lime text-dark-bg border-brand-lime shadow-sm'
-                                      : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700 hover:text-white'
-                                  }`}
-                                >
-                                  {day.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Recurrence Duration (Weeks) */}
-                        <div>
-                          <label className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block mb-1.5">
-                            Recurrence Duration:
-                          </label>
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                            {[
-                              { weeks: 2, label: '2 Weeks' },
-                              { weeks: 4, label: '4 Weeks (1 Mo)' },
-                              { weeks: 8, label: '8 Weeks (2 Mo)' },
-                              { weeks: 12, label: '12 Weeks (3 Mo)' },
-                            ].map(preset => (
-                              <button
-                                key={preset.weeks}
-                                type="button"
-                                onClick={() => setRecurringWeeksCount(preset.weeks)}
-                                className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                                  recurringWeeksCount === preset.weeks
-                                    ? 'bg-brand-lime/15 border-brand-lime text-brand-lime font-black'
-                                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-white'
-                                }`}
-                              >
-                                {preset.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Dynamic Live Preview Box */}
-                        {(() => {
-                          const previewDates = calculateRecurringDates(openPlayDate, recurringDays, recurringWeeksCount);
-                          return (
-                            <div className="p-3 rounded-xl bg-brand-lime/10 border border-brand-lime/30 text-brand-lime text-xs font-medium flex items-center gap-2">
-                              <CalendarCheck className="w-4 h-4 flex-shrink-0" />
-                              <span>
-                                <strong>Will generate {previewDates.length} scheduled sessions</strong> ({previewDates.slice(0, 3).join(', ')}{previewDates.length > 3 ? ` + ${previewDates.length - 3} more` : ''})
-                              </span>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Registration Fee & Capacity (Compact Side-by-Side 2-Cols on Mobile & Desktop) */}
-                <div className="md:col-span-2 grid grid-cols-2 gap-2.5 sm:gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider truncate block">Fee (₱ PHP)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={openPlayFee}
-                      onChange={(e) => setOpenPlayFee(Number(e.target.value))}
-                      placeholder="250"
-                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider truncate block">Capacity (Max)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={openPlayMaxParticipants}
-                      onChange={(e) => setOpenPlayMaxParticipants(Number(e.target.value))}
-                      placeholder="16"
-                      className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-3 sm:px-4 py-2.5 sm:py-3 focus:outline-none focus:border-brand-lime transition-all"
-                    />
-                  </div>
-                </div>
-
-                {/* PAYMENT METHOD SELECTOR (GCash Account Selection) */}
-                <div className="space-y-1.5 md:col-span-2">
-                  <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
-                    <span>Payment Method / Recipient GCash Account *</span>
-                    <span className="text-[10px] text-brand-lime normal-case">Loaded from Checkout Settings</span>
-                  </label>
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsOpenPlayGcashOpen(!isOpenPlayGcashOpen);
-                        setIsOpenPlayCategoryOpen(false);
-                        setIsOpenPlaySkillOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between gap-2 bg-[#050711] border border-slate-800 rounded-xl p-3 text-xs font-semibold text-white focus:outline-none hover:border-brand-lime/50 transition-all cursor-pointer"
-                    >
-                      <span className="truncate">
-                        {(() => {
-                          if (openPlayGcashAccountId === 'global') {
-                            return `${globalGcashNameSetting || 'Global Account'} — (${globalGcashNumberSetting}) [Global Fallback]`;
-                          }
-                          const found = personalAccounts.find(acc => acc.id === openPlayGcashAccountId);
-                          if (found) {
-                            return `${found.paymentName ? `${found.paymentName} — ` : ''}${found.gcashName} (${found.gcashNumber})`;
-                          }
-                          if (personalAccounts.length > 0) {
-                            const first = personalAccounts[0];
-                            return `${first.paymentName ? `${first.paymentName} — ` : ''}${first.gcashName} (${first.gcashNumber})`;
-                          }
-                          return 'Select GCash Payment Destination';
-                        })()}
-                      </span>
-                      <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${isOpenPlayGcashOpen ? 'rotate-180 text-brand-lime' : ''}`} />
-                    </button>
-
-                    {isOpenPlayGcashOpen && (
-                      <>
-                        <div className="fixed inset-0 z-40" onClick={() => setIsOpenPlayGcashOpen(false)} />
-                        <div className="absolute left-0 right-0 top-full mt-1.5 bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-1.5 z-50 animate-fade-in space-y-0.5 max-h-60 overflow-y-auto custom-scrollbar">
-                          {personalAccounts.map((acc) => {
-                            const labelText = `${acc.paymentName ? `${acc.paymentName} — ` : ''}${acc.gcashName} (${acc.gcashNumber})`;
-                            const isSelected = openPlayGcashAccountId === acc.id || (!openPlayGcashAccountId && personalAccounts[0]?.id === acc.id);
-                            return (
-                              <button
-                                key={acc.id}
-                                type="button"
-                                onClick={() => {
-                                  setOpenPlayGcashAccountId(acc.id);
-                                  setIsOpenPlayGcashOpen(false);
-                                }}
-                                className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
-                                  isSelected ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
-                                }`}
-                              >
-                                <span className="truncate">{labelText}</span>
-                                {isSelected && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
-                              </button>
-                            );
-                          })}
-                          {(globalGcashNameSetting || globalGcashNumberSetting) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setOpenPlayGcashAccountId('global');
-                                setIsOpenPlayGcashOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between cursor-pointer transition-all ${
-                                openPlayGcashAccountId === 'global' ? 'bg-brand-lime/10 text-brand-lime font-black' : 'text-slate-300 hover:bg-slate-800'
-                              }`}
-                            >
-                              <span className="truncate">{globalGcashNameSetting || 'Global Account'} — ({globalGcashNumberSetting}) [Global Fallback]</span>
-                              {openPlayGcashAccountId === 'global' && <Check className="w-3.5 h-3.5 text-brand-lime shrink-0" />}
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Poster Image Upload (Matching Court Photos Upload Style 1:1) */}
-                <div className="space-y-3 md:col-span-2 text-left">
-                  <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                    <label className="text-xs font-extrabold text-white uppercase tracking-wider">
-                      Poster Image Upload <span className="text-slate-500 font-normal">(Optional)</span>
-                    </label>
-                    {openPlayPosterUrl && (
-                      <span className="text-[10px] font-bold text-brand-lime uppercase tracking-widest bg-brand-lime/10 px-2 py-0.5 rounded border border-brand-lime/30">
-                        Poster Attached
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Drag and Drop Zone */}
-                  <div
-                    onDragEnter={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setPosterDragActive(true);
-                    }}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setPosterDragActive(true);
-                    }}
-                    onDragLeave={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setPosterDragActive(false);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      setPosterDragActive(false);
-                      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                        processOpenPlayPosterFile(e.dataTransfer.files[0]);
-                      }
-                    }}
-                    className={`w-full flex flex-col items-center justify-center border-2 border-dashed rounded-xl py-6 px-4 cursor-pointer transition-all relative ${
-                      posterDragActive 
-                        ? 'border-brand-lime bg-brand-lime/10' 
-                        : 'border-dark-border hover:border-brand-lime hover:bg-slate-900/30'
-                    }`}
-                  >
-                    <svg className="w-8 h-8 text-slate-400 mb-2 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                    <span className="text-xs font-bold text-slate-300 text-center">Drag & Drop Event Poster image here</span>
-                    <span className="text-[11px] text-slate-500 mt-0.5 mb-2.5">Or choose an image file from your device</span>
-                    
-                    <label className="px-4 py-2 bg-slate-800 border border-slate-700 text-white rounded-lg text-xs font-bold hover:bg-slate-750 transition-all cursor-pointer flex items-center gap-1.5 shadow-sm">
-                      <Upload className="w-3.5 h-3.5 text-brand-lime" />
-                      <span>{openPlayPosterUrl ? 'Change Poster File' : 'Browse Poster File'}</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={(e) => e.target.files?.[0] && processOpenPlayPosterFile(e.target.files[0])}
-                        className="hidden"
-                      />
-                    </label>
-                  </div>
-
-                  {/* Poster Preview Card */}
-                  {openPlayPosterUrl && (
-                    <div className="space-y-1.5 pt-1">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block">Active Event Poster Preview</span>
-                      <div className="relative group rounded-xl overflow-hidden border border-brand-lime ring-2 ring-brand-lime/25 shadow-lg max-w-sm aspect-video bg-slate-950 flex items-center justify-center transition-all">
-                        <img src={openPlayPosterUrl} alt="Event Poster Preview" className="w-full h-full object-cover select-none" />
-                        
-                        {/* Hover Overlay (Desktop) */}
-                        <div className="hidden sm:flex absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex-col justify-between p-2.5">
-                          <div className="flex justify-between items-center w-full">
-                            <span className="text-[10px] font-extrabold uppercase bg-brand-lime text-dark-bg px-2 py-0.5 rounded">
-                              Event Banner
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setOpenPlayPosterUrl('')}
-                              className="p-1 rounded bg-red-950/85 border border-red-900/30 text-red-400 hover:bg-red-600 hover:text-white cursor-pointer transition-all ml-auto"
-                              title="Remove Poster"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          
-                          <div className="mt-auto">
-                            <label className="w-full py-1.5 px-3 bg-slate-900/90 border border-slate-700 text-slate-200 hover:text-white rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5">
-                              <Upload className="w-3 h-3 text-brand-lime" />
-                              <span>Upload Different Poster</span>
-                              <input
-                                type="file"
-                                accept="image/*"
-                                onChange={(e) => e.target.files?.[0] && processOpenPlayPosterFile(e.target.files[0])}
-                                className="hidden"
-                              />
-                            </label>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Visible Mobile/Tablet Touch Actions (No hover required) */}
-                      <div className="flex sm:hidden items-center gap-2 max-w-sm pt-1">
-                        <label className="flex-1 py-1.5 px-3 bg-slate-900 border border-slate-700 text-slate-200 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer">
-                          <Upload className="w-3 h-3 text-brand-lime" />
-                          <span>Change</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => e.target.files?.[0] && processOpenPlayPosterFile(e.target.files[0])}
-                            className="hidden"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => setOpenPlayPosterUrl('')}
-                          className="py-1.5 px-3 rounded-lg bg-red-950/80 border border-red-900/40 text-red-400 text-[11px] font-bold cursor-pointer"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Rules & Guidelines Posters (Up to 3) */}
-                <div className="md:col-span-2">
-                  <OpenPlayRulesPostersManager
-                    posters={openPlayRulesPosters}
-                    onChange={setOpenPlayRulesPosters}
-                    maxPosters={3}
-                  />
-                </div>
-
-                {/* Description & Venue Rules */}
-                <div className="space-y-2 md:col-span-2">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-brand-lime" /> Description, Play Format & Venue House Rules
-                    </label>
-                    
-                    {/* Quick Rules Auto-Fill Presets */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const openPlayTemplate = `🎾 PLAY FORMAT & ROTATION:
-• Paddle Stack System: Winner stays 2 games max, then rotates back into paddle rack.
-• Game Scoring: First to 11 points (win by 2) or 12-minute time cap per match.
-• All skill levels welcome - games arranged by ladder rotation.
-
-👟 VENUE HOUSE RULES:
-• Footwear: Non-marking court shoes mandatory on pickleball surfaces.
-• Arrive 10-15 minutes prior to session start for court assignment.
-• Hydration: Water refill stations available on-site. Bring a reusable bottle.
-
-🎒 EQUIPMENT & GEAR:
-• Tournament balls provided by venue.
-• Demo paddles available for rent at reception desk.`;
-
-                          setOpenPlayDescription(prev => prev.trim() ? `${prev}\n\n${openPlayTemplate}` : openPlayTemplate);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-brand-lime/10 border border-brand-lime/30 text-brand-lime hover:bg-brand-lime hover:text-dark-bg text-[11px] font-extrabold transition-all flex items-center gap-1 cursor-pointer"
-                      >
-                        <Sparkles className="w-3 h-3" /> Auto-Fill Standard Open Play Rules
-                      </button>
-
-                      {policyRules && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOpenPlayDescription(prev => prev.trim() ? `${prev}\n\n📋 VENUE HOUSE RULES:\n${policyRules}` : `📋 VENUE HOUSE RULES:\n${policyRules}`);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:border-brand-lime text-[11px] font-extrabold transition-all flex items-center gap-1 cursor-pointer"
-                        >
-                          📋 Import Saved Court Rules
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <textarea
-                    rows={5}
-                    value={openPlayDescription}
-                    onChange={(e) => setOpenPlayDescription(e.target.value)}
-                    placeholder="Provide full details about play format (e.g., King of the Court, round-robin, paddle stack rotation), skill level expectations, venue house rules, footwear, and equipment guidelines..."
-                    className="w-full bg-slate-900 border border-dark-border text-white text-xs font-medium rounded-xl px-4 py-3 focus:outline-none focus:border-brand-lime transition-all resize-y min-h-[120px] leading-relaxed"
-                  ></textarea>
-                </div>
-              </div>
-
-              {/* STICKY FOOTER */}
-              <div className="sticky bottom-0 z-20 bg-dark-bg/95 backdrop-blur-md pt-3.5 pb-0.5 border-t border-dark-border mt-auto -mx-3.5 sm:-mx-6 md:-mx-8 px-3.5 sm:px-6 md:px-8 flex-shrink-0">
-                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setOpenPlayModalOpen(false)}
-                    className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 transition-all cursor-pointer text-center"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isSubmittingOpenPlay || actionLoading !== null}
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-brand-lime text-dark-bg font-extrabold text-xs uppercase tracking-wider hover:bg-[#a6e224] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-brand-lime/10 active:scale-95 disabled:opacity-50"
-                  >
-                    {isSubmittingOpenPlay || actionLoading ? <Loader2 className="w-4 h-4 animate-spin text-dark-bg" /> : <Check className="w-4 h-4" />}
-                    <span>{editingOpenPlay ? 'Save Changes' : 'Create Session'}</span>
-                  </button>
-                </div>
               </div>
             </form>
           </div>
