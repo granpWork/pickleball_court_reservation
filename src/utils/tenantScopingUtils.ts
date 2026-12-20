@@ -28,7 +28,9 @@ export function isEventInTargetCompany(
   const { isSuperAdmin, targetScopedCompany, effectiveAdminCourtIds, currentUserEmail } = ctx;
   if (isSuperAdmin && !targetScopedCompany) return true;
   if (!targetScopedCompany) return false;
-  if (ev.companyId && ev.companyId === targetScopedCompany.id) return true;
+  if (ev.companyId) {
+    return ev.companyId === targetScopedCompany.id;
+  }
   const evEmail = ev.createdByEmail || (ev as any).hostEmail;
   if (
     evEmail &&

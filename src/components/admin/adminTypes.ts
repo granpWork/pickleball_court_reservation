@@ -192,6 +192,7 @@ export interface UserPermissions {
   canManageBookings?: boolean;
   canManageCourts?: boolean;
   canManageOpenPlay?: boolean;
+  canManageTournaments?: boolean;
   canManageVouchers?: boolean;
   canViewFinancials?: boolean;
   canManageTeam?: boolean;
@@ -244,6 +245,7 @@ export function getUserEffectivePermissions(user?: { role?: string; permissions?
       canManageBookings: true,
       canManageCourts: true,
       canManageOpenPlay: true,
+      canManageTournaments: true,
       canManageVouchers: true,
       canViewFinancials: true,
       canManageTeam: true,
@@ -260,6 +262,7 @@ export function getUserEffectivePermissions(user?: { role?: string; permissions?
       canManageBookings: customPerms.canManageBookings ?? true,
       canManageCourts: customPerms.canManageCourts ?? false,
       canManageOpenPlay: customPerms.canManageOpenPlay ?? true,
+      canManageTournaments: customPerms.canManageTournaments ?? true,
       canManageVouchers: customPerms.canManageVouchers ?? false,
       canViewFinancials: customPerms.canViewFinancials ?? false,
       canManageTeam: customPerms.canManageTeam ?? false,
@@ -276,6 +279,7 @@ export function getUserEffectivePermissions(user?: { role?: string; permissions?
     canManageBookings: customPerms.canManageBookings ?? true,
     canManageCourts: customPerms.canManageCourts ?? true,
     canManageOpenPlay: customPerms.canManageOpenPlay ?? true,
+    canManageTournaments: customPerms.canManageTournaments ?? true,
     canManageVouchers: customPerms.canManageVouchers ?? true,
     canViewFinancials: customPerms.canViewFinancials ?? true,
     canManageTeam: customPerms.canManageTeam ?? false,
@@ -535,7 +539,78 @@ export interface SupportTicket {
   resolvedBy?: string;
 }
 
-export type AdminTab = 'dashboard' | 'bookings' | 'courts' | 'users' | 'companies' | 'checkouts' | 'settings' | 'team' | 'openplay' | 'match_matrix' | 'policies' | 'vouchers' | 'service_fee' | 'shortener' | 'support' | 'image_converter' | 'integrations';
+export type AdminTab = 'dashboard' | 'bookings' | 'courts' | 'users' | 'companies' | 'checkouts' | 'settings' | 'team' | 'openplay' | 'tournaments' | 'match_matrix' | 'policies' | 'vouchers' | 'service_fee' | 'shortener' | 'support' | 'image_converter' | 'integrations';
+
+export type TournamentType =
+  | 'Mini Tournament'
+  | 'Club Tournament'
+  | 'Open / Major Tournament'
+  | 'Charity / Exhibition';
+
+export type TournamentMatchFormat = 'singles' | 'doubles';
+
+export interface TournamentEvent {
+  id: string;
+  name: string;
+  tournamentType: TournamentType;
+  matchFormat: TournamentMatchFormat;
+  eventDate: string;
+  startTime: string;
+  endTime: string;
+  maxPlayers: number;
+  entryPrice: number;
+  posterImageUrl?: string;
+  rulesPosterUrls?: string[];
+  description: string;
+  guidelines?: string;
+  location?: string;
+  courtIds?: string[];
+  courtNames?: string[];
+  gcashAccountId?: string;
+  gcashName?: string;
+  gcashNumber?: string;
+  gcashQrCode?: string;
+  isDupr?: boolean;
+  status: 'draft' | 'active' | 'completed' | 'cancelled' | 'expired';
+  companyId?: string;
+  companyName?: string;
+  companyLogoUrl?: string;
+  createdByUid?: string;
+  createdByEmail?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface TournamentParticipant {
+  name: string;
+  email: string;
+  phone: string;
+  duprId?: string;
+  isRegisteredUser: boolean;
+  emailVerified: boolean;
+  verificationToken?: string;
+  verifiedAt?: string;
+}
+
+export interface TournamentRegistration {
+  id: string;
+  tournamentId: string;
+  tournamentName: string;
+  matchFormat: TournamentMatchFormat;
+  userId?: string;
+  primaryPlayer: TournamentParticipant;
+  partnerPlayer?: TournamentParticipant;
+  totalPlayers: 1 | 2;
+  totalAmount: number;
+  paymentMethod: 'gcash' | 'free';
+  paymentStatus: 'pending_verification' | 'paid' | 'rejected';
+  gcashReferenceNumber?: string;
+  receiptImageUrl?: string;
+  status: 'pending' | 'confirmed' | 'cancelled';
+  companyId?: string;
+  companyName?: string;
+  createdAt: string;
+}
 export type AdminSettingsSubTab = 'profile' | 'organization' | 'team' | 'policies' | 'reminders' | 'gcash' | 'lead_time' | 'service_fee' | 'subscription' | 'integrations' | 'messenger';
 export type AdminIntegrationsSubTab = 'google_ai' | 'dupr' | 'webhooks';
 export type DuprEnvironment = 'prod' | 'uat' | 'staging';

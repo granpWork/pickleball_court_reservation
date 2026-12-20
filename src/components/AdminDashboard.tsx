@@ -7,6 +7,8 @@ import { AdminCourtsTab } from './admin/tabs/AdminCourtsTab';
 import { AdminCompaniesTab } from './admin/tabs/AdminCompaniesTab';
 import { AdminCheckoutsTab } from './admin/tabs/AdminCheckoutsTab';
 import { AdminOpenPlayTab } from './admin/tabs/AdminOpenPlayTab';
+import { AdminTournamentsTab } from './admin/tabs/AdminTournamentsTab';
+import { AdminTournamentFormPage } from './admin/tabs/AdminTournamentFormPage';
 import { AdminMatchMatrixTab } from './admin/tabs/AdminMatchMatrixTab';
 import { AdminVouchersTab } from './admin/tabs/AdminVouchersTab';
 import { AdminPoliciesTab } from './admin/tabs/AdminPoliciesTab';
@@ -17,7 +19,7 @@ import { AdminShortenerTab } from './admin/tabs/AdminShortenerTab';
 import { AdminSupportTicketsTab } from './admin/tabs/AdminSupportTicketsTab';
 import { AdminImageConverterTab } from './admin/tabs/AdminImageConverterTab';
 import { AdminIntegrationsTab } from './admin/tabs/AdminIntegrationsTab';
-import { type AdminTab, type AdminSettingsSubTab, type AdminCourtsSubTab, type AdminBookingsSubTab, type AdminCompaniesSubTab, type AdminIntegrationsSubTab, type ShortLink, type UserPermissions, type BookingUpdatePayload, type Company, type VoucherRedemptionRecord, getUserEffectivePermissions, isSubscriptionExpired, isCourtAssociatedWithCompany } from './admin/adminTypes';
+import { type AdminTab, type AdminSettingsSubTab, type AdminCourtsSubTab, type AdminBookingsSubTab, type AdminCompaniesSubTab, type AdminIntegrationsSubTab, type ShortLink, type UserPermissions, type BookingUpdatePayload, type Company, type VoucherRedemptionRecord, type TournamentEvent, type TournamentRegistration, getUserEffectivePermissions, isSubscriptionExpired, isCourtAssociatedWithCompany } from './admin/adminTypes';
 import {
   isEventInTargetCompany as checkEventInTargetCompany,
   isBookingInTargetCompany as checkBookingInTargetCompany,
@@ -823,6 +825,26 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
 
   // Open Play Delete Modal State
   const [deletingOpenPlayEvent, setDeletingOpenPlayEvent] = useState<OpenPlayEvent | null>(null);
+
+  // Tournament States
+  const [tournaments, setTournaments] = useState<TournamentEvent[]>(() => {
+    try {
+      const s = localStorage.getItem('picklepoint_tournaments');
+      return s ? JSON.parse(s) : [];
+    } catch { return []; }
+  });
+  const [tournamentRegistrations, setTournamentRegistrations] = useState<TournamentRegistration[]>(() => {
+    try {
+      const s = localStorage.getItem('picklepoint_tournament_registrations');
+      return s ? JSON.parse(s) : [];
+    } catch { return []; }
+  });
+  const [tournamentFormOpen, setTournamentFormOpen] = useState(false);
+  const [editingTournament, setEditingTournament] = useState<TournamentEvent | null>(null);
+  const [duplicateTournamentTemplate, setDuplicateTournamentTemplate] = useState<TournamentEvent | null>(null);
+  const [selectedTournamentForDetails, setSelectedTournamentForDetails] = useState<TournamentEvent | null>(null);
+  const [isSubmittingTournament, setIsSubmittingTournament] = useState(false);
+  const [deletingTournament, setDeletingTournament] = useState<TournamentEvent | null>(null);
 
   // Email Modal States
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -3904,6 +3926,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         const invitationsPromise = getDocs(collection(db, 'invitations'));
         const eventsPromise = getDocs(collection(db, 'openplay_events'));
         const regsPromise = getDocs(collection(db, 'openplay_registrations'));
+        const tournamentsPromise = getDocs(collection(db, 'tournaments'));
+        const tournamentRegsPromise = getDocs(collection(db, 'tournament_registrations'));
         const vouchersPromise = getDocs(collection(db, 'vouchers'));
         const shortLinksPromise = getDocs(collection(db, 'short_links'));
         const remindersPromise = currentUserUid ? getDoc(doc(db, 'settings', 'reminders', 'users', currentUserUid)) : Promise.resolve(null);
@@ -3917,6 +3941,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
           invitationsRes,
           eventsRes,
           regsRes,
+          tournamentsRes,
+          tournamentRegsRes,
           vouchersRes,
           shortLinksRes,
           remindersRes,
@@ -3929,6 +3955,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
           invitationsPromise,
           eventsPromise,
           regsPromise,
+          tournamentsPromise,
+          tournamentRegsPromise,
           vouchersPromise,
           shortLinksPromise,
           remindersPromise,
@@ -4063,6 +4091,48 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
           sessionStorage.setItem('picklepoint_openplay_events', JSON.stringify(mergedEvents));
         } catch (e) {}
         setOpenPlayEvents(mergedEvents);
+
+        // 4b. Process Tournaments
+        const tournamentsMap = new Map<string, TournamentEvent>();
+        const localTournamentsStr = localStorage.getItem('picklepoint_tournaments');
+        if (localTournamentsStr) {
+          try {
+            const parsedT = JSON.parse(localTournamentsStr) as TournamentEvent[];
+            parsedT.forEach((t) => {
+              if (t?.id) tournamentsMap.set(t.id, t);
+            });
+          } catch (e) {}
+        }
+        if (tournamentsRes.status === 'fulfilled' && tournamentsRes.value) {
+          tournamentsRes.value.forEach((dSnap) => {
+            const data = dSnap.data() as TournamentEvent;
+            tournamentsMap.set(dSnap.id, { ...data, id: dSnap.id });
+          });
+        }
+        const mergedTournaments = Array.from(tournamentsMap.values());
+        try { localStorage.setItem('picklepoint_tournaments', JSON.stringify(mergedTournaments)); } catch (e) {}
+        setTournaments(mergedTournaments);
+
+        // 4c. Process Tournament Registrations
+        const tRegMap = new Map<string, TournamentRegistration>();
+        const localTRegsStr = localStorage.getItem('picklepoint_tournament_registrations');
+        if (localTRegsStr) {
+          try {
+            const parsedTR = JSON.parse(localTRegsStr) as TournamentRegistration[];
+            parsedTR.forEach((r) => {
+              if (r?.id) tRegMap.set(r.id, r);
+            });
+          } catch (e) {}
+        }
+        if (tournamentRegsRes.status === 'fulfilled' && tournamentRegsRes.value) {
+          tournamentRegsRes.value.forEach((dSnap) => {
+            const data = dSnap.data() as TournamentRegistration;
+            tRegMap.set(dSnap.id, { ...data, id: dSnap.id });
+          });
+        }
+        const mergedTRegs = Array.from(tRegMap.values());
+        try { localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(mergedTRegs)); } catch (e) {}
+        setTournamentRegistrations(mergedTRegs);
 
         // 5. Process OpenPlay Registrations
         const regMap = new Map<string, OpenPlayRegistration>();
@@ -4676,6 +4746,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         e.key === 'picklepoint_bookings' ||
         e.key === 'picklepoint_openplay_registrations' ||
         e.key === 'picklepoint_openplay_events' ||
+        e.key === 'picklepoint_tournaments' ||
+        e.key === 'picklepoint_tournament_registrations' ||
         e.key === 'picklepoint_companies' ||
         e.key === 'picklepoint_venue_leads'
       ) {
@@ -7628,6 +7700,10 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     setOpenPlayFormOpen(false);
     setOpenPlayFormReturnToDetails(false);
     setEditingOpenPlay(null);
+    setTournamentFormOpen(false);
+    setEditingTournament(null);
+    setDuplicateTournamentTemplate(null);
+    setSelectedTournamentForDetails(null);
     setActiveTab(tab);
     if (tab === 'openplay') {
       setOpenPlayResetKey((prev) => prev + 1);
@@ -7724,6 +7800,205 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     if (ev.isMatchMatrix) return false;
     return isEventInTargetCompany(ev);
   });
+
+  // 2a. Scoped Tournaments
+  const effectiveAdminTournaments = useMemo(() => {
+    return deduplicateById(tournaments).filter((t) => {
+      if (t.companyId && targetScopedCompany && t.companyId !== targetScopedCompany.id) {
+        return false;
+      }
+      return isEventInTargetCompany(t as any);
+    });
+  }, [tournaments, isSuperAdmin, targetScopedCompany, effectiveAdminCourtIds, currentUserEmail]);
+
+  const effectiveAdminTournamentRegistrations = useMemo(() => {
+    const uniqueRegs = deduplicateById(tournamentRegistrations);
+    if (isSuperAdmin && !targetScopedCompany) return uniqueRegs;
+    if (!targetScopedCompany) return [];
+    const scopedTournamentIds = new Set(effectiveAdminTournaments.map((t) => t.id));
+    return uniqueRegs.filter((r) => scopedTournamentIds.has(r.tournamentId) || r.companyId === targetScopedCompany.id);
+  }, [tournamentRegistrations, isSuperAdmin, targetScopedCompany, effectiveAdminTournaments]);
+
+  const handleOpenCreateTournament = () => {
+    if (isSuperAdmin) {
+      showModalAlert('Access Restricted', 'Super Administrators have read-only monitoring access to Tournaments and cannot create events.', 'warning');
+      return;
+    }
+    setEditingTournament(null);
+    setDuplicateTournamentTemplate(null);
+    setTournamentFormOpen(true);
+  };
+
+  const handleOpenEditTournament = (tournament: TournamentEvent) => {
+    if (isSuperAdmin) {
+      showModalAlert('Access Restricted', 'Super Administrators have read-only monitoring access to Tournaments and cannot edit events.', 'warning');
+      return;
+    }
+    setDuplicateTournamentTemplate(null);
+    setEditingTournament(tournament);
+    setTournamentFormOpen(true);
+  };
+
+  const handleDuplicateTournament = (tournament: TournamentEvent) => {
+    if (isSuperAdmin) {
+      showModalAlert('Access Restricted', 'Super Administrators have read-only monitoring access to Tournaments and cannot duplicate events.', 'warning');
+      return;
+    }
+    setEditingTournament(null);
+    setDuplicateTournamentTemplate(tournament);
+    setTournamentFormOpen(true);
+  };
+
+  const handleCancelTournament = async (tournament: TournamentEvent) => {
+    if (isSuperAdmin) return;
+    const updated: TournamentEvent = { ...tournament, status: 'cancelled', updatedAt: new Date().toISOString() };
+    try {
+      if (isFirebaseConfigured && db) {
+        await setDoc(doc(db, 'tournaments', tournament.id), { status: 'cancelled', updatedAt: updated.updatedAt }, { merge: true });
+      }
+      setTournaments((prev) => {
+        const next = prev.map((t) => (t.id === tournament.id ? updated : t));
+        try { localStorage.setItem('picklepoint_tournaments', JSON.stringify(next)); } catch (e) {}
+        return next;
+      });
+      if (selectedTournamentForDetails && selectedTournamentForDetails.id === tournament.id) {
+        setSelectedTournamentForDetails(updated);
+      }
+    } catch (err) {
+      console.error('Failed to cancel tournament:', err);
+      showModalAlert('Cancel Failed', 'Failed to cancel tournament: ' + (err as Error).message, 'error');
+    }
+  };
+
+  const handleSaveTournament = async (data: {
+    name: string;
+    tournamentType: TournamentEvent['tournamentType'];
+    matchFormat: TournamentEvent['matchFormat'];
+    eventDate: string;
+    startTime: string;
+    endTime: string;
+    maxPlayers: number;
+    entryPrice: number;
+    location: string;
+    description: string;
+    guidelines?: string;
+    posterImageUrl?: string;
+    rulesPosterUrls: string[];
+    courtIds: string[];
+    gcashAccountId: string;
+    isDupr: boolean;
+    status: 'draft' | 'active';
+  }) => {
+    setIsSubmittingTournament(true);
+    const tournamentId = editingTournament?.id || `trn-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const selectedCourts = availableAdminCourts.filter((c) => data.courtIds.includes(c.id));
+    const selectedAcc = personalAccounts.find((a) => a.id === data.gcashAccountId);
+    const payload: TournamentEvent = {
+      id: tournamentId,
+      name: data.name,
+      tournamentType: data.tournamentType,
+      matchFormat: data.matchFormat,
+      eventDate: data.eventDate,
+      startTime: data.startTime,
+      endTime: data.endTime,
+      maxPlayers: data.maxPlayers,
+      entryPrice: data.entryPrice,
+      location: data.location || selectedCourts[0]?.location || myCompany?.address || '',
+      description: data.description,
+      guidelines: data.guidelines,
+      posterImageUrl: data.posterImageUrl,
+      rulesPosterUrls: data.rulesPosterUrls,
+      courtIds: data.courtIds,
+      courtNames: selectedCourts.map((c) => c.name),
+      gcashAccountId: data.gcashAccountId,
+      gcashName: selectedAcc?.gcashName || globalGcashNameSetting,
+      gcashNumber: selectedAcc?.gcashNumber || globalGcashNumberSetting,
+      gcashQrCode: selectedAcc?.gcashQrCode || globalGcashQrSetting || undefined,
+      isDupr: data.isDupr,
+      status: data.status,
+      companyId: targetScopedCompany?.id || myCompany?.id || (user as any)?.companyId || editingTournament?.companyId,
+      companyName: targetScopedCompany?.name || myCompany?.name || (user as any)?.companyName || editingTournament?.companyName,
+      companyLogoUrl: targetScopedCompany?.logoUrl || myCompany?.logoUrl || editingTournament?.companyLogoUrl,
+      createdByUid: editingTournament?.createdByUid || currentUserUid,
+      createdByEmail: editingTournament?.createdByEmail || currentUserEmail,
+      createdAt: editingTournament?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    try {
+      if (isFirebaseConfigured && db) {
+        const cleanPayload = Object.fromEntries(Object.entries(payload).filter(([_, v]) => v !== undefined));
+        await setDoc(doc(db, 'tournaments', tournamentId), cleanPayload, { merge: true });
+      }
+      setTournaments((prev) => {
+        const exists = prev.some((t) => t.id === tournamentId);
+        const next = exists ? prev.map((t) => (t.id === tournamentId ? payload : t)) : [payload, ...prev];
+        try { localStorage.setItem('picklepoint_tournaments', JSON.stringify(next)); } catch (e) {}
+        return next;
+      });
+      if (selectedTournamentForDetails && selectedTournamentForDetails.id === tournamentId) {
+        setSelectedTournamentForDetails(payload);
+      }
+      setTournamentFormOpen(false);
+      setEditingTournament(null);
+      setDuplicateTournamentTemplate(null);
+    } catch (err) {
+      console.error('Failed to save tournament:', err);
+      showModalAlert('Save Failed', 'Failed to save tournament: ' + (err as Error).message, 'error');
+    } finally {
+      setIsSubmittingTournament(false);
+    }
+  };
+
+  const handleToggleTournamentStatus = async (tournament: TournamentEvent) => {
+    if (isSuperAdmin) return;
+    const nextStatus: 'draft' | 'active' = tournament.status === 'draft' ? 'active' : 'draft';
+    const updated: TournamentEvent = { ...tournament, status: nextStatus, updatedAt: new Date().toISOString() };
+    try {
+      if (isFirebaseConfigured && db) {
+        await setDoc(doc(db, 'tournaments', tournament.id), { status: nextStatus, updatedAt: updated.updatedAt }, { merge: true });
+      }
+      setTournaments((prev) => {
+        const next = prev.map((t) => (t.id === tournament.id ? updated : t));
+        try { localStorage.setItem('picklepoint_tournaments', JSON.stringify(next)); } catch (e) {}
+        return next;
+      });
+      if (selectedTournamentForDetails && selectedTournamentForDetails.id === tournament.id) {
+        setSelectedTournamentForDetails(updated);
+      }
+    } catch (err) {
+      console.error('Failed to toggle tournament status:', err);
+    }
+  };
+
+  const handleUpdateTournamentRegistrationStatus = async (
+    registration: TournamentRegistration,
+    paymentStatus: 'paid' | 'rejected',
+    status: 'confirmed' | 'cancelled'
+  ) => {
+    setActionLoading(registration.id);
+    const updated: TournamentRegistration = { ...registration, paymentStatus, status };
+    try {
+      if (isFirebaseConfigured && db) {
+        await setDoc(doc(db, 'tournament_registrations', registration.id), { paymentStatus, status }, { merge: true });
+      }
+      setTournamentRegistrations((prev) => {
+        const next = prev.map((r) => (r.id === registration.id ? updated : r));
+        try { localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(next)); } catch (e) {}
+        return next;
+      });
+    } catch (err) {
+      console.error('Failed to update tournament registration status:', err);
+      showModalAlert('Update Failed', 'Failed to update registration status: ' + (err as Error).message, 'error');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleCopyTournamentShareLink = (tournamentId: string) => {
+    const shareUrl = `${window.location.origin}/?tournamentId=${encodeURIComponent(tournamentId)}`;
+    try { navigator.clipboard?.writeText(shareUrl); } catch (e) {}
+  };
 
   // 2b. Scoped Match Matrix Events (includes both dedicated match matrices & open play events for this company)
   const effectiveAdminMatrixEvents = openPlayEvents.filter((ev) => {
@@ -8007,6 +8282,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         })()}
         pendingVerificationCount={pendingVerificationCount}
         openPlayCount={effectiveAdminOpenPlayEvents.length}
+        tournamentsCount={effectiveAdminTournaments.length}
         personalAccountsCount={personalAccounts.length}
         bookingLeadTimeMinutes={bookingLeadTimeMinutes}
       />
@@ -8044,6 +8320,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
                     ? 'Team & Staff Management'
                     : activeTab === 'openplay'
                     ? 'Open Play Management'
+                    : activeTab === 'tournaments'
+                    ? 'Tournaments Management'
                     : activeTab === 'match_matrix'
                     ? 'Match Matrix Orchestrator'
                     : activeTab === 'policies'
@@ -8077,6 +8355,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
                     ? 'Configure global convenience & service fee per checkout, inspect fee earnings, and view revenue breakdown.'
                     : activeTab === 'openplay'
                     ? 'Create Open Play sessions, collect GCash entry fees, manage player rosters, and share direct event links.'
+                    : activeTab === 'tournaments'
+                    ? 'Create Mini Tournaments or Club Tournaments, configure Singles/Doubles & DUPR rules, and manage entries.'
                     : activeTab === 'match_matrix'
                     ? 'Configure tournament match boards, set court capacities, and pull player rosters from Open Play sessions.'
                     : activeTab === 'policies'
@@ -9269,6 +9549,53 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               userPermissions={getUserEffectivePermissions(user as any)}
               isSuperAdmin={isSuperAdmin}
               companies={companies}
+            />
+          ))}
+
+          {activeTab === 'tournaments' && (tournamentFormOpen ? (
+            <AdminTournamentFormPage
+              editingTournament={editingTournament}
+              duplicateFrom={duplicateTournamentTemplate}
+              courts={availableAdminCourts}
+              personalAccounts={personalAccounts}
+              globalGcashName={globalGcashNameSetting}
+              globalGcashNumber={globalGcashNumberSetting}
+              defaultLocation={availableAdminCourts[0]?.location || myCompany?.address || myCompany?.name || ''}
+              isSubmitting={isSubmittingTournament}
+              onBack={() => {
+                setTournamentFormOpen(false);
+                setEditingTournament(null);
+                setDuplicateTournamentTemplate(null);
+              }}
+              onSave={handleSaveTournament}
+            />
+          ) : (
+            <AdminTournamentsTab
+              tournaments={effectiveAdminTournaments}
+              registrations={effectiveAdminTournamentRegistrations}
+              selectedTournament={selectedTournamentForDetails}
+              onSelectTournament={setSelectedTournamentForDetails}
+              onOpenCreatePage={handleOpenCreateTournament}
+              onOpenEditPage={handleOpenEditTournament}
+              onDuplicateTournament={handleDuplicateTournament}
+              onCancelTournament={handleCancelTournament}
+              onDeleteTournament={(tournament) => {
+                if (isSuperAdmin) {
+                  showModalAlert('Access Restricted', 'Super Administrators have read-only monitoring access to Tournaments and cannot delete events.', 'warning');
+                  return;
+                }
+                setDeletingTournament(tournament);
+              }}
+              onToggleStatus={handleToggleTournamentStatus}
+              onCopyShareLink={handleCopyTournamentShareLink}
+              onApproveRegistration={(reg) => handleUpdateTournamentRegistrationStatus(reg, 'paid', 'confirmed')}
+              onRejectRegistration={(reg) => handleUpdateTournamentRegistrationStatus(reg, 'rejected', 'cancelled')}
+              onViewReceipt={(receiptUrl) => setReceiptLightboxImage(receiptUrl)}
+              actionLoading={actionLoading}
+              formatEventDateLong={formatEventDateLong}
+              formatTime12h={formatTime12h}
+              userPermissions={getUserEffectivePermissions(user as any)}
+              isSuperAdmin={isSuperAdmin}
             />
           ))}
 
@@ -14238,6 +14565,87 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
           </div>
         </div>
       )}
+      {/* TOURNAMENT DELETE CONFIRMATION MODAL */}
+      {deletingTournament && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-fade-in">
+          <div className="glass-panel border border-red-900/40 rounded-3xl max-w-md w-full shadow-2xl relative text-left overflow-hidden flex flex-col bg-dark-bg">
+            <div className="flex justify-between items-center p-6 border-b border-slate-800 bg-slate-950/40">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-400">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white">Delete Tournament</h3>
+                  <p className="text-xs text-slate-400">This action cannot be undone.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeletingTournament(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-3">
+              <p className="text-xs text-slate-300">
+                Are you sure you want to permanently delete{' '}
+                <span className="font-bold text-white">{deletingTournament.name}</span>?
+              </p>
+              <div className="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 text-xs text-slate-300 space-y-1">
+                <div className="font-bold text-brand-lime">{deletingTournament.tournamentType}</div>
+                <div>{formatEventDateLong(deletingTournament.eventDate)} ({formatTime12h(deletingTournament.startTime)} - {formatTime12h(deletingTournament.endTime)})</div>
+              </div>
+            </div>
+            <div className="p-6 border-t border-slate-800 bg-slate-950/40 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setDeletingTournament(null)}
+                disabled={actionLoading === deletingTournament.id}
+                className="flex-1 py-3 px-4 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 font-bold text-xs hover:bg-slate-700 hover:text-white transition-all cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const targetId = deletingTournament.id;
+                  setActionLoading(targetId);
+                  try {
+                    if (isFirebaseConfigured && db) {
+                      await deleteDoc(doc(db, 'tournaments', targetId));
+                    }
+                    setTournaments((prev) => {
+                      const next = prev.filter((t) => t.id !== targetId);
+                      try { localStorage.setItem('picklepoint_tournaments', JSON.stringify(next)); } catch (e) {}
+                      return next;
+                    });
+                    if (selectedTournamentForDetails && selectedTournamentForDetails.id === targetId) {
+                      setSelectedTournamentForDetails(null);
+                    }
+                    setDeletingTournament(null);
+                  } catch (err) {
+                    console.error('Failed to delete tournament:', err);
+                    setDeletingTournament(null);
+                    showModalAlert('Delete Failed', 'Failed to delete tournament: ' + (err as Error).message, 'error');
+                  } finally {
+                    setActionLoading(null);
+                  }
+                }}
+                disabled={actionLoading === deletingTournament.id}
+                className="flex-1 py-3 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs transition-all cursor-pointer shadow-lg shadow-red-600/20 flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {actionLoading === deletingTournament.id ? (
+                  <><Loader2 className="w-4 h-4 animate-spin" /><span>Deleting...</span></>
+                ) : (
+                  <><Trash2 className="w-4 h-4" /><span>Delete Tournament</span></>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* OPEN PLAY DELETE CONFIRMATION MODAL ALERT */}
       {deletingOpenPlayEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4 animate-fade-in">

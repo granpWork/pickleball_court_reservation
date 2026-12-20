@@ -24,6 +24,7 @@ import {
   Cpu,
   Grid3X3,
   MessageSquare,
+  Trophy,
   X,
 } from 'lucide-react';
 import {
@@ -69,6 +70,7 @@ interface AdminSidebarProps {
   pendingCompaniesCount?: number;
   pendingVerificationCount?: number;
   openPlayCount?: number;
+  tournamentsCount?: number;
   personalAccountsCount?: number;
   bookingLeadTimeMinutes?: number;
 }
@@ -105,6 +107,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
   pendingCompaniesCount: _pendingCompaniesCount = 0,
   pendingVerificationCount = 0,
   openPlayCount: _openPlayCount = 0,
+  tournamentsCount = 0,
   personalAccountsCount: _personalAccountsCount = 0,
   bookingLeadTimeMinutes: _bookingLeadTimeMinutes = 30,
 }) => {
@@ -365,6 +368,34 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
               </div>
               {isTrialOrSubExpired && <Lock className="w-3.5 h-3.5 text-amber-400/80 ml-auto flex-shrink-0" />}
             </button>
+
+            {(isSuperAdmin || effectivePerms.canManageTournaments !== false) && (
+              <button
+                onClick={() => handleTabClick('tournaments')}
+                disabled={isTrialOrSubExpired}
+                title={isTrialOrSubExpired ? 'Subscription Expired - Access Locked' : undefined}
+                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[14px] font-semibold transition-all text-left ${
+                  isTrialOrSubExpired
+                    ? 'opacity-40 cursor-not-allowed text-slate-600 bg-slate-900/20'
+                    : activeTab === 'tournaments'
+                    ? 'bg-brand-lime text-dark-bg shadow-md shadow-brand-lime/10 font-bold cursor-pointer'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/50 cursor-pointer'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className={`p-1 rounded-lg transition-colors ${activeTab === 'tournaments' ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-500/15 text-amber-400 border border-amber-500/30'}`}>
+                    <Trophy className="w-4 h-4" />
+                  </span>
+                  <span>Tournaments</span>
+                </div>
+                {tournamentsCount > 0 && (
+                  <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${activeTab === 'tournaments' ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>
+                    {tournamentsCount}
+                  </span>
+                )}
+                {isTrialOrSubExpired && <Lock className="w-3.5 h-3.5 text-amber-400/80 ml-auto flex-shrink-0" />}
+              </button>
+            )}
 
             {/* Reservations Main Button with Submenu */}
             <div className="space-y-1">

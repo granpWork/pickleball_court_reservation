@@ -319,6 +319,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
     canManageBookings: true,
     canManageCourts: true,
     canManageOpenPlay: true,
+    canManageTournaments: true,
     canManageVouchers: true,
   });
   const [isEditStatusDropdownOpen, setIsEditStatusDropdownOpen] = useState(false);
@@ -716,6 +717,9 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                               {perms.canManageOpenPlay && (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-slate-800 text-slate-300">Open Play</span>
                               )}
+                              {perms.canManageTournaments && (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-amber-500/20 text-amber-300">Tournaments</span>
+                              )}
                               {perms.canManageVouchers && (
                                 <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-slate-800 text-slate-300">Vouchers</span>
                               )}
@@ -873,6 +877,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                                 canManageBookings: true,
                                 canManageCourts: true,
                                 canManageOpenPlay: true,
+                                canManageTournaments: true,
                                 canManageVouchers: true,
                                 canViewFinancials: false,
                                 canManageTeam: false,
@@ -904,6 +909,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                                 canManageBookings: true,
                                 canManageCourts: false,
                                 canManageOpenPlay: true,
+                                canManageTournaments: true,
                                 canManageVouchers: false,
                                 canViewFinancials: false,
                                 canManageTeam: false,
@@ -1032,6 +1038,17 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                           className="w-4 h-4 rounded border-slate-700 text-brand-lime focus:ring-brand-lime accent-[#a6e224] cursor-pointer"
                         />
                         <span className="text-slate-200 font-semibold">Open Play Sessions</span>
+                      </label>
+
+                      <label className={`flex items-center space-x-2.5 p-2.5 rounded-xl bg-slate-950 border border-slate-800 transition-colors ${editingManager.role === 'client_admin' ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-brand-lime/40'}`}>
+                        <input
+                          type="checkbox"
+                          disabled={editingManager.role === 'client_admin'}
+                          checked={editingManager.role === 'client_admin' ? true : !!editManagerPermissions.canManageTournaments}
+                          onChange={(e) => setEditManagerPermissions(prev => ({ ...prev, canManageTournaments: e.target.checked }))}
+                          className="w-4 h-4 rounded border-slate-700 text-brand-lime focus:ring-brand-lime accent-[#a6e224] cursor-pointer"
+                        />
+                        <span className="text-slate-200 font-semibold">Tournaments</span>
                       </label>
 
                       <label className={`flex items-center space-x-2.5 p-2.5 rounded-xl bg-slate-950 border border-slate-800 transition-colors ${editingManager.role === 'client_admin' ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:border-brand-lime/40'}`}>

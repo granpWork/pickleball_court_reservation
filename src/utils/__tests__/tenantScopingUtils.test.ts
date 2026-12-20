@@ -194,5 +194,33 @@ describe('Checkout status precedence', () => {
     expect(res.isApproved).toBe(false);
     expect(res.isPending).toBe(false);
   });
+
+  it('strictly hides Company A event/tournament from Company B even if createdByEmail or companyName matches', () => {
+    const compATournament = {
+      id: 'trn-a1',
+      title: 'Alpha Cup',
+      eventDate: '2099-12-20',
+      startTime: '08:00',
+      endTime: '17:00',
+      category: 'Open to All',
+      description: '',
+      maxParticipants: 16,
+      registrationFee: 500,
+      companyId: 'comp-a',
+      companyName: 'Beta Pickleball Club',
+      createdByEmail: 'admin.b@beta.com',
+      createdAt: '2026-12-01T00:00:00Z',
+      status: 'active',
+    } as OpenPlayEvent;
+
+    const visibleToB = isEventInTargetCompany(compATournament, {
+      isSuperAdmin: false,
+      targetScopedCompany: companyB,
+      effectiveAdminCourtIds: new Set(['court-b1']),
+      currentUserEmail: 'admin.b@beta.com',
+    });
+
+    expect(visibleToB).toBe(false);
+  });
 });
 

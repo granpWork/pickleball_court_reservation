@@ -1,0 +1,159 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { TournamentDetails } from '../TournamentDetails';
+import type { TournamentEvent } from '../admin/adminTypes';
+import * as emailService from '../../services/emailService';
+
+vi.mock('../../firebase', () => ({
+  db: null,
+  auth: null,
+  analytics: null,
+  isFirebaseConfigured: false,
+}));
+
+const sendVerificationSpy = vi
+  .spyOn(emailService, 'sendTournamentPlayerVerificationEmail')
+  .mockResolvedValue({ success: true, message: 'sent' });
+
+const doublesDuprTournament: TournamentEvent = {
+  id: 'trn-doubles-1',
+  name: 'Makati Mini Doubles DUPR',
+  tournamentType: 'Mini Tournament',
+  matchFormat: 'doubles',
+  eventDate: '2099-12-28',
+  startTime: '08:00',
+  endTime: '17:00',
+  maxPlayers: 16,
+  entryPrice: 500,
+  description: 'Doubles tournament requiring DUPR',
+  guidelines: 'Check in 30 minutes before first match.',
+  posterImageUrl: 'data:image/png;base64,poster',
+  location: 'Makati City',
+  isDupr: true,
+  status: 'active',
+  companyId: 'comp-a',
+  companyName: 'Alpha Pickleball Club',
+  createdAt: '2026-12-01T00:00:00Z',
+};
+
+describe('TournamentDetails Registration, Partner & Email Verification', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    sendVerificationSpy.mockClear();
+    localStorage.setItem('picklepoint_users', JSON.stringify([
+      { uid: 'u-registered', name: 'Registered Player', email: 'registered@test.com', role: 'player' },
+    ]));
+  });
+
+  it('requires DUPR ID for both primary and +1 partner in Doubles DUPR tournament and emails unregistered emails', async () => {
+    const { container } = render(
+      <TournamentDetails
+        tournament={doublesDuprTournament}
+        user={{ uid: 'u-registered', name: 'Registered Player', email: 'registered@test.com', phone: '09171112222' }}
+        onBack={vi.fn()}
+        onNavigateToLogin={vi.fn()}
+      />
+    );
+
+    // Step 0: Event Details Showcase (poster, complete details, Register CTA)
+    expect(screen.getByAltText('Makati Mini Doubles DUPR')).toBeTruthy();
+    expect(screen.getByText('Check in 30 minutes before first match.')).toBeTruthy();
+    expect(screen.getByText(/Team Total \(\+1 Partner\):/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /Register Team \(\+1 Partner\)/i }));
+
+    // Total Entry should be 500 * 2 = 1,000 for Doubles (+1 Partner)
+    expect(screen.getByText('₱1,000')).toBeTruthy();
+
+    // Fill Partner fields WITHOUT Partner DUPR ID -> form should block proceeding
+    fireEvent.change(screen.getByPlaceholderText('Maria Santos'), { target: { value: 'New Partner' } });
+    fireEvent.change(screen.getByPlaceholderText('09189998888'), { target: { value: '09189998888' } });
+    fireEvent.change(screen.getByPlaceholderText('partner@example.com'), { target: { value: 'newpartner@test.com' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. DUPR-123456'), { target: { value: 'DUPR-111' } });
+
+    const form1 = container.querySelector('form')!;
+    fireEvent.submit(form1);
+    expect(screen.getByText(/DUPR ID is required for your \+1 partner/i)).toBeTruthy();
+
+    // Provide Partner DUPR ID -> proceed to Step 2
+    fireEvent.change(screen.getByPlaceholderText('e.g. DUPR-654321'), { target: { value: 'DUPR-222' } });
+    fireEvent.submit(form1);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Step 2: GCash Payment/i)).toBeTruthy();
+    });
+
+    // Enter 13-digit GCash Ref & upload fake receipt
+    fireEvent.change(screen.getByPlaceholderText('9043 231 523444'), { target: { value: '9043231523444' } });
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const fakeFile = new File(['receipt'], 'receipt.png', { type: 'image/png' });
+    class MockFileReader {
+      result = 'data:image/png;base64,ZmFrZQ==';
+      onloadend: (() => void) | null = null;
+      readAsDataURL() {
+        this.onloadend?.();
+      }
+    }
+    vi.stubGlobal('FileReader', MockFileReader);
+    fireEvent.change(fileInput, { target: { files: [fakeFile] } });
+
+    const form2 = container.querySelector('form')!;
+    fireEvent.submit(form2);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Tournament Registration Submitted!/i)).toBeTruthy();
+    });
+
+    // Primary email IS registered -> should NOT receive verification email
+    // Partner email is NOT registered -> MUST receive verification email
+    expect(sendVerificationSpy).toHaveBeenCalledTimes(1);
+    expect(sendVerificationSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toEmail: 'newpartner@test.com',
+        playerName: 'New Partner',
+        roleLabel: 'Partner (+1 Guest)',
+      })
+    );
+
+    vi.unstubAllGlobals();
+  });
+
+  it('prevents registering more than 1 time per player per tournament', () => {
+    localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify([
+      {
+        id: 'treg-existing',
+        tournamentId: 'trn-doubles-1',
+        tournamentName: 'Makati Mini Doubles DUPR',
+        matchFormat: 'doubles',
+        userId: 'u-registered',
+        primaryPlayer: {
+          name: 'Registered Player',
+          email: 'registered@test.com',
+          phone: '09171112222',
+          isRegisteredUser: true,
+          emailVerified: true,
+        },
+        totalPlayers: 2,
+        totalAmount: 1000,
+        paymentMethod: 'gcash',
+        paymentStatus: 'pending_verification',
+        status: 'pending',
+        createdAt: '2026-12-02T00:00:00Z',
+      },
+    ]));
+
+    render(
+      <TournamentDetails
+        tournament={doublesDuprTournament}
+        user={{ uid: 'u-registered', name: 'Registered Player', email: 'registered@test.com' }}
+        onBack={vi.fn()}
+        onNavigateToLogin={vi.fn()}
+      />
+    );
+
+    const submitBtn = screen.getByRole('button', { name: /Already Registered/i }) as HTMLButtonElement;
+    expect(submitBtn.disabled).toBe(true);
+  });
+});

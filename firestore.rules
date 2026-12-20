@@ -136,6 +136,21 @@ service cloud.firestore {
     }
 
     // ==========================================
+    // 7b. Tournaments & Registrations
+    // ==========================================
+    match /tournaments/{tournamentId} {
+      allow read, write: if true;
+
+      match /{allSubcollections=**} {
+        allow read, write: if true;
+      }
+    }
+
+    match /tournament_registrations/{registrationId} {
+      allow read, write: if true;
+    }
+
+    // ==========================================
     // 8. Notifications & Reminders
     // ==========================================
     match /reminders/{reminderId} {

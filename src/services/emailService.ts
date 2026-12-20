@@ -2487,4 +2487,65 @@ export const sendFreePartnerApplicationEmails = async (
   });
 };
 
+export interface TournamentPlayerVerificationEmailParams {
+  toEmail: string;
+  playerName: string;
+  tournamentName: string;
+  tournamentType: string;
+  matchFormat: 'singles' | 'doubles';
+  eventDate: string;
+  roleLabel: 'Primary Player' | 'Partner (+1 Guest)';
+  verificationUrl: string;
+  registerUrl: string;
+}
+
+/**
+ * Sends a verification email to an unregistered primary player or +1 partner
+ * submitted during tournament registration so they can validate their email and
+ * optionally complete their Book PickleCourt account.
+ */
+export const sendTournamentPlayerVerificationEmail = async (
+  params: TournamentPlayerVerificationEmailParams
+): Promise<{ success: boolean; message: string }> => {
+  const subject = `Verify Your Tournament Entry: ${params.tournamentName}`;
+  const body = `
+    <p style="font-size: 14px; color: #e2e8f0; line-height: 1.6; margin: 0 0 16px;">
+      Hi <strong>${params.playerName}</strong>,
+    </p>
+    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6; margin: 0 0 18px;">
+      You have been registered as <strong>${params.roleLabel}</strong> for <strong>${params.tournamentName}</strong>
+      (${params.tournamentType} &bull; ${params.matchFormat === 'doubles' ? 'Doubles' : 'Singles'}) on <strong>${params.eventDate}</strong>.
+    </p>
+    <p style="font-size: 13px; color: #94a3b8; line-height: 1.6; margin: 0 0 22px;">
+      Since this email address does not have a Book PickleCourt account yet, please verify your email to validate your tournament entry.
+    </p>
+    <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 18px;">
+      <tr>
+        <td align="center">
+          <a href="${params.verificationUrl}" target="_blank" style="display: inline-block; padding: 14px 28px; background-color: #a6e224; color: #0b132b; text-decoration: none; font-size: 14px; font-weight: 900; border-radius: 12px;">
+            Verify My Email &amp; Entry &rarr;
+          </a>
+        </td>
+      </tr>
+    </table>
+    <p style="font-size: 12px; color: #94a3b8; text-align: center; margin: 0;">
+      Want to create a full player account? <a href="${params.registerUrl}" target="_blank" style="color: #a6e224; text-decoration: underline;">Register on Book PickleCourt</a>
+    </p>
+  `;
+
+  const html = buildHtmlWrapper(
+    'Tournament Player Verification',
+    params.tournamentName,
+    body
+  );
+
+  return sendCustomUserEmail({
+    toEmail: params.toEmail,
+    toName: params.playerName,
+    subject,
+    message: html,
+  });
+};
+
+
 

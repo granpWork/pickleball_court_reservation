@@ -10,6 +10,9 @@ import Checkout from './components/Checkout';
 import BookingStatus from './components/BookingStatus';
 import UploadReceiptPage from './components/UploadReceiptPage';
 import OpenPlayDetails from './components/OpenPlayDetails';
+import { TournamentsPage } from './components/TournamentsPage';
+import { TournamentDetails } from './components/TournamentDetails';
+import type { TournamentEvent, TournamentRegistration } from './components/admin/adminTypes';
 import Bootcamp from './components/Bootcamp';
 import Profile from './components/Profile';
 import ClientAdminOnboarding from './components/ClientAdminOnboarding';
@@ -22,7 +25,7 @@ import { sendRegistrationConfirmationEmail } from './services/emailService';
 import { AlertCircle, Loader2, Clock, Building2, ArrowRight } from 'lucide-react';
 
 function App() {
-  const [currentView, setView] = useState<'landing' | 'login' | 'register' | 'admin' | 'details' | 'checkout' | 'lookup' | 'profile' | 'openplay' | 'bootcamp' | 'client_onboarding' | 'privacy' | 'upload_receipt' | 'venue_pricing'>(() => {
+  const [currentView, setView] = useState<'landing' | 'login' | 'register' | 'admin' | 'details' | 'checkout' | 'lookup' | 'profile' | 'openplay' | 'tournaments' | 'bootcamp' | 'client_onboarding' | 'privacy' | 'upload_receipt' | 'venue_pricing'>(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('view') === 'venue_pricing' || window.location.pathname === '/pricing' || window.location.pathname === '/for-venue-owners') {
       return 'venue_pricing';
@@ -41,6 +44,9 @@ function App() {
     }
     if (params.get('view') === 'lookup' || params.get('ref')) {
       return 'lookup';
+    }
+    if (params.get('tournamentId') || params.get('view') === 'tournaments' || window.location.pathname === '/tournaments') {
+      return 'tournaments';
     }
     if (params.get('openplay') || params.get('eventId') || params.get('view') === 'openplay' || window.location.pathname === '/open-play') {
       return 'openplay';
@@ -81,6 +87,67 @@ function App() {
     const params = new URLSearchParams(window.location.search);
     return params.get('eventId') || params.get('openplay') || null;
   });
+  const [selectedTournament, setSelectedTournament] = useState<TournamentEvent | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tid = params.get('tournamentId');
+    if (!tid) return null;
+    try {
+      const s = localStorage.getItem('picklepoint_tournaments');
+      if (s) {
+        const list = JSON.parse(s) as TournamentEvent[];
+        return list.find((t) => t.id === tid) || null;
+      }
+    } catch (e) {}
+    return null;
+  });
+  const [tournamentVerificationBanner, setTournamentVerificationBanner] = useState<string | null>(null);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get('verify_tournament_player');
+    if (!token) return;
+    const verifyToken = async () => {
+      try {
+        const raw = localStorage.getItem('picklepoint_tournament_registrations');
+        const list: TournamentRegistration[] = raw ? JSON.parse(raw) : [];
+        let matchedName = '';
+        let matchedReg: TournamentRegistration | null = null;
+        const updated = list.map((reg) => {
+          if (reg.primaryPlayer?.verificationToken === token) {
+            matchedName = reg.primaryPlayer.name;
+            matchedReg = {
+              ...reg,
+              primaryPlayer: { ...reg.primaryPlayer, emailVerified: true, verifiedAt: new Date().toISOString() },
+            };
+            return matchedReg;
+          }
+          if (reg.partnerPlayer?.verificationToken === token) {
+            matchedName = reg.partnerPlayer.name;
+            matchedReg = {
+              ...reg,
+              partnerPlayer: { ...reg.partnerPlayer, emailVerified: true, verifiedAt: new Date().toISOString() },
+            };
+            return matchedReg;
+          }
+          return reg;
+        });
+        if (matchedReg) {
+          localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(updated));
+          if (isFirebaseConfigured && db) {
+            try {
+              await setDoc(doc(db, 'tournament_registrations', (matchedReg as TournamentRegistration).id), matchedReg, { merge: true });
+            } catch (e) {}
+          }
+          setTournamentVerificationBanner(`Email verified for ${matchedName}! Your tournament entry has been validated.`);
+        } else {
+          setTournamentVerificationBanner('Your tournament player email verification has been recorded.');
+        }
+      } catch (e) {
+        setTournamentVerificationBanner('Your tournament player email verification has been recorded.');
+      }
+    };
+    verifyToken();
+  }, []);
 
   const handleSelectOpenPlayEvent = (id: string | null, tab?: string) => {
     setOpenPlayEventId(id);
@@ -146,7 +213,10 @@ function App() {
     return u.role === 'client_admin' && (!u.companyId || u.needsOnboarding === true);
   };
 
-  const handleSetView = (nextView: 'landing' | 'login' | 'register' | 'admin' | 'details' | 'checkout' | 'lookup' | 'profile' | 'openplay' | 'bootcamp' | 'client_onboarding' | 'privacy' | 'upload_receipt' | 'venue_pricing') => {
+  const handleSetView = (nextView: 'landing' | 'login' | 'register' | 'admin' | 'details' | 'checkout' | 'lookup' | 'profile' | 'openplay' | 'tournaments' | 'bootcamp' | 'client_onboarding' | 'privacy' | 'upload_receipt' | 'venue_pricing') => {
+    if (nextView !== 'tournaments') {
+      setSelectedTournament(null);
+    }
     if (nextView !== 'openplay' && nextView !== 'login' && nextView !== 'register') {
       handleSelectOpenPlayEvent(null);
     }
@@ -487,6 +557,9 @@ function App() {
     if (params.get('view') === 'lookup' || params.get('ref')) {
       setView('lookup');
       return;
+    }
+    if (params.get('tournamentId') || params.get('view') === 'tournaments' || window.location.pathname === '/tournaments') {
+      return 'tournaments';
     }
     if (params.get('openplay') || params.get('eventId') || params.get('view') === 'openplay' || window.location.pathname === '/open-play') {
       setView('openplay');
@@ -1345,6 +1418,40 @@ function App() {
     );
   }
 
+  if (currentView === 'tournaments') {
+    return (
+      <div className="min-h-screen bg-dark-bg text-slate-100 flex flex-col selection:bg-brand-lime selection:text-dark-bg">
+        <Header user={user} onLogout={handleLogout} setView={handleSetView} currentView={currentView} />
+        <main className="flex-grow">
+          {selectedTournament ? (
+            <TournamentDetails
+              tournament={selectedTournament}
+              user={user}
+              onBack={() => {
+                setSelectedTournament(null);
+                window.history.pushState({}, '', '/tournaments');
+              }}
+              onNavigateToLogin={() => handleSetView('login')}
+            />
+          ) : (
+            <TournamentsPage
+              onSelectTournament={(t) => {
+                setSelectedTournament(t);
+                window.history.pushState({}, '', `/?tournamentId=${encodeURIComponent(t.id)}`);
+              }}
+              onBack={() => {
+                window.history.pushState({}, '', '/');
+                handleSetView('landing');
+              }}
+            />
+          )}
+        </main>
+        <Footer setView={handleSetView} />
+        {renderDeactivatedModal()}
+      </div>
+    );
+  }
+
   if (currentView === 'openplay') {
     if (openPlayEventId) {
       return (
@@ -1541,6 +1648,18 @@ function App() {
 
       {/* Main Content Area */}
       <main className="flex-grow">
+        {tournamentVerificationBanner && (
+          <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 max-w-lg w-[92%] p-4 rounded-2xl bg-emerald-950/95 border border-emerald-500/50 text-emerald-200 text-xs font-bold shadow-2xl flex items-center justify-between gap-3">
+            <span>{tournamentVerificationBanner}</span>
+            <button
+              type="button"
+              onClick={() => setTournamentVerificationBanner(null)}
+              className="text-emerald-300 hover:text-white cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         <Hero
           setView={handleSetView}
           setSelectedCourtId={setSelectedCourtId}
