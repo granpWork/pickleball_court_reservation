@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { FormattedText } from '../../../utils/formattedTextUtils';
 import {
   ArrowLeft,
   Trophy,
@@ -466,9 +467,10 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                   <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime">
                     Description &amp; Prizes
                   </div>
-                  <p className="text-xs text-slate-300 whitespace-pre-line leading-relaxed">
-                    {tournament.description}
-                  </p>
+                  <FormattedText
+                    content={tournament.description}
+                    className="text-xs text-slate-300 leading-relaxed"
+                  />
                 </div>
               )}
 
@@ -477,9 +479,10 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                   <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5" /> Tournament Guidelines &amp; Rules
                   </div>
-                  <p className="text-xs text-slate-300 whitespace-pre-line leading-relaxed">
-                    {tournament.guidelines}
-                  </p>
+                  <FormattedText
+                    content={tournament.guidelines}
+                    className="text-xs text-slate-300 leading-relaxed"
+                  />
                 </div>
               )}
             </div>

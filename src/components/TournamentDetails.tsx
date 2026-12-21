@@ -16,17 +16,19 @@ import {
   AlertCircle,
   Building2,
   Globe,
-  Share2,
   CheckCircle2,
   FileText,
   ZoomIn,
   Copy,
   QrCode,
   ArrowRight,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
 import { sendTournamentPlayerVerificationEmail } from '../services/emailService';
+import { FormattedText } from '../utils/formattedTextUtils';
 import type {
   TournamentEvent,
   TournamentParticipant,
@@ -104,25 +106,36 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   // 4 = Confirmation & Email Verification Notices
   const [step, setStep] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
-  const [copiedShare, setCopiedShare] = useState(false);
   const [copiedGcashNum, setCopiedGcashNum] = useState(false);
+  const [isGuidelinesExpanded, setIsGuidelinesExpanded] = useState(false);
+
+  const isLongGuidelines = useMemo(() => {
+    const text = tournament.guidelines?.trim() || '';
+    return text.length > 220 || text.split('\n').length > 4;
+  }, [tournament.guidelines]);
+
+  const initialDuprVal =
+    user?.duprId ||
+    (typeof window !== 'undefined' ? localStorage.getItem('picklepoint_user_duprId') || '' : '');
 
   // Primary Player Fields
   const [primaryName, setPrimaryName] = useState(user?.name || '');
   const [primaryPhone, setPrimaryPhone] = useState(user?.phone || '');
   const [primaryEmail, setPrimaryEmail] = useState(user?.email || '');
-  const [primaryDuprId, setPrimaryDuprId] = useState(user?.duprId || '');
+  const [primaryDuprId, setPrimaryDuprId] = useState(initialDuprVal);
 
   useEffect(() => {
+    const cachedDupr =
+      user?.duprId ||
+      (typeof window !== 'undefined' ? localStorage.getItem('picklepoint_user_duprId') || '' : '');
+    if (cachedDupr) setPrimaryDuprId((prev) => prev || cachedDupr);
     if (!user) return;
     if (user.name) setPrimaryName((prev) => prev || user.name || '');
     if (user.phone) setPrimaryPhone((prev) => prev || user.phone || '');
     if (user.email) setPrimaryEmail((prev) => prev || user.email || '');
-    if (user.duprId) setPrimaryDuprId((prev) => prev || user.duprId || '');
   }, [user]);
 
-  // +1 Partner Fields (for Doubles)
-  const [includePartner, setIncludePartner] = useState<boolean>(isDoubles);
+  // +1 Partner Fields (always required for Doubles)
   const [partnerName, setPartnerName] = useState('');
   const [partnerPhone, setPartnerPhone] = useState('');
   const [partnerEmail, setPartnerEmail] = useState('');
@@ -176,15 +189,8 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     ? Math.min(100, Math.round((filledSpots / tournament.maxPlayers) * 100))
     : 0;
 
-  const totalPlayers: 1 | 2 = isDoubles && includePartner ? 2 : 1;
+  const totalPlayers: 1 | 2 = isDoubles ? 2 : 1;
   const totalAmount = tournament.entryPrice * totalPlayers;
-
-  const handleCopyShareLink = () => {
-    const url = `${window.location.origin}/?tournamentId=${encodeURIComponent(tournament.id)}`;
-    try { navigator.clipboard?.writeText(url); } catch (e) {}
-    setCopiedShare(true);
-    setTimeout(() => setCopiedShare(false), 2000);
-  };
 
   const handleCopyGcashNumber = () => {
     if (!tournament.gcashNumber) return;
@@ -229,10 +235,6 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     }
 
     if (isDoubles) {
-      if (!includePartner) {
-        setErrorMessage('Doubles tournaments require registering +1 partner.');
-        return false;
-      }
       if (!partnerName.trim()) {
         setErrorMessage('Partner full name is required.');
         return false;
@@ -351,7 +353,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
       };
 
       let partnerPlayer: TournamentParticipant | undefined;
-      if (isDoubles && includePartner) {
+      if (isDoubles) {
         const gEmailNorm = partnerEmail.trim().toLowerCase();
         const partnerIsRegistered = registeredEmails.has(gEmailNorm);
         const partnerToken = partnerIsRegistered
@@ -454,15 +456,6 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         >
           <ArrowLeft className="w-4 h-4" />
           <span>{step === 0 ? 'Back to Tournaments' : 'Back to Tournament Details'}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={handleCopyShareLink}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 hover:border-brand-lime/50 text-xs font-bold text-slate-300 hover:text-white transition-all cursor-pointer"
-        >
-          {copiedShare ? <Check className="w-3.5 h-3.5 text-brand-lime" /> : <Share2 className="w-3.5 h-3.5" />}
-          <span>{copiedShare ? 'Link Copied' : 'Share Event'}</span>
         </button>
       </div>
 
@@ -619,21 +612,71 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                   <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime">
                     About This Tournament
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-300 whitespace-pre-line leading-relaxed">
-                    {tournament.description}
-                  </p>
+                  <FormattedText
+                    content={tournament.description}
+                    className="text-xs sm:text-sm text-slate-300 leading-relaxed"
+                  />
                 </div>
               )}
 
               {/* Guidelines & Rules */}
               {tournament.guidelines && (
-                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1.5">
-                  <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5" /> Tournament Guidelines &amp; Rules
+                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5" /> Tournament Guidelines &amp; Rules
+                    </div>
+                    {isLongGuidelines && (
+                      <button
+                        type="button"
+                        onClick={() => setIsGuidelinesExpanded((prev) => !prev)}
+                        aria-expanded={isGuidelinesExpanded}
+                        className="text-[11px] font-bold text-slate-400 hover:text-brand-lime flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <span>{isGuidelinesExpanded ? 'Collapse' : 'Expand'}</span>
+                        {isGuidelinesExpanded ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
                   </div>
-                  <p className="text-xs sm:text-sm text-slate-300 whitespace-pre-line leading-relaxed">
-                    {tournament.guidelines}
-                  </p>
+
+                  <div
+                    className={
+                      isLongGuidelines && !isGuidelinesExpanded
+                        ? 'relative max-h-28 overflow-hidden'
+                        : undefined
+                    }
+                  >
+                    <FormattedText
+                      content={tournament.guidelines}
+                      className="text-xs sm:text-sm text-slate-300 leading-relaxed"
+                    />
+                    {isLongGuidelines && !isGuidelinesExpanded && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent"
+                      />
+                    )}
+                  </div>
+
+                  {isLongGuidelines && (
+                    <button
+                      type="button"
+                      onClick={() => setIsGuidelinesExpanded((prev) => !prev)}
+                      aria-expanded={isGuidelinesExpanded}
+                      className="pt-1 text-xs font-extrabold text-brand-lime hover:text-lime-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>{isGuidelinesExpanded ? 'Show Less' : 'Read Full Guidelines'}</span>
+                      {isGuidelinesExpanded ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -809,7 +852,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                           required
                           value={primaryDuprId}
                           onChange={(e) => setPrimaryDuprId(e.target.value)}
-                          placeholder="e.g. DUPR-123456"
+                          placeholder="e.g. G7MKLM"
                           className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
                         />
                       </div>
@@ -817,74 +860,61 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                   </div>
                 </div>
 
-                {/* +1 Partner Section (for Doubles) */}
+                {/* +1 Partner Section (for Doubles - always required) */}
                 {isDoubles && (
                   <div className="space-y-4 pt-4 border-t border-slate-800">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                        <UserPlus className="w-4 h-4" /> +1 Partner (Doubles Teammate)
-                      </h3>
-                      <label className="inline-flex items-center gap-2 text-xs text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={includePartner}
-                          onChange={(e) => setIncludePartner(e.target.checked)}
-                          className="w-4 h-4 accent-[#a6e224]"
-                        />
-                        <span>Include +1 Partner</span>
-                      </label>
-                    </div>
+                    <h3 className="text-xs font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                      <UserPlus className="w-4 h-4" /> +1 Partner (Doubles Teammate — Required)
+                    </h3>
 
-                    {includePartner && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-300">Partner Full Name *</label>
+                        <input
+                          type="text"
+                          required
+                          value={partnerName}
+                          onChange={(e) => setPartnerName(e.target.value)}
+                          placeholder="Maria Santos"
+                          className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-300">Partner Mobile Number *</label>
+                        <input
+                          type="tel"
+                          required
+                          value={partnerPhone}
+                          onChange={(e) => setPartnerPhone(e.target.value)}
+                          placeholder="09189998888"
+                          className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-slate-300">Partner Valid Email Address *</label>
+                        <input
+                          type="email"
+                          required
+                          value={partnerEmail}
+                          onChange={(e) => setPartnerEmail(e.target.value)}
+                          placeholder="partner@example.com"
+                          className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                        />
+                      </div>
+                      {requiresDupr && (
                         <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-slate-300">Partner Full Name *</label>
+                          <label className="text-xs font-bold text-amber-300">Partner DUPR ID *</label>
                           <input
                             type="text"
                             required
-                            value={partnerName}
-                            onChange={(e) => setPartnerName(e.target.value)}
-                            placeholder="Maria Santos"
-                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                            value={partnerDuprId}
+                            onChange={(e) => setPartnerDuprId(e.target.value)}
+                            placeholder="e.g. G7MKLM"
+                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
                           />
                         </div>
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-slate-300">Partner Mobile Number *</label>
-                          <input
-                            type="tel"
-                            required
-                            value={partnerPhone}
-                            onChange={(e) => setPartnerPhone(e.target.value)}
-                            placeholder="09189998888"
-                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-slate-300">Partner Valid Email Address *</label>
-                          <input
-                            type="email"
-                            required
-                            value={partnerEmail}
-                            onChange={(e) => setPartnerEmail(e.target.value)}
-                            placeholder="partner@example.com"
-                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
-                          />
-                        </div>
-                        {requiresDupr && (
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-amber-300">Partner DUPR ID *</label>
-                            <input
-                              type="text"
-                              required
-                              value={partnerDuprId}
-                              onChange={(e) => setPartnerDuprId(e.target.value)}
-                              placeholder="e.g. DUPR-654321"
-                              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 )}
 

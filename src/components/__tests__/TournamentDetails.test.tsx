@@ -66,18 +66,25 @@ describe('TournamentDetails Registration, Partner & Email Verification', () => {
     // Total Entry should be 500 * 2 = 1,000 for Doubles (+1 Partner)
     expect(screen.getAllByText('₱1,000').length).toBeGreaterThan(0);
 
+    // Share Event button and Include +1 Partner checkbox should not be rendered
+    expect(screen.queryByRole('button', { name: /Share Event/i })).toBeNull();
+    expect(screen.queryByText(/Include \+1 Partner/i)).toBeNull();
+
     // Fill Partner fields WITHOUT Partner DUPR ID -> form should block proceeding
+    const duprInputs = screen.getAllByPlaceholderText('e.g. G7MKLM');
+    expect(duprInputs.length).toBe(2);
+
     fireEvent.change(screen.getByPlaceholderText('Maria Santos'), { target: { value: 'New Partner' } });
     fireEvent.change(screen.getByPlaceholderText('09189998888'), { target: { value: '09189998888' } });
     fireEvent.change(screen.getByPlaceholderText('partner@example.com'), { target: { value: 'newpartner@test.com' } });
-    fireEvent.change(screen.getByPlaceholderText('e.g. DUPR-123456'), { target: { value: 'DUPR-111' } });
+    fireEvent.change(duprInputs[0], { target: { value: 'G7MKLM' } });
 
     const form1 = container.querySelector('form')!;
     fireEvent.submit(form1);
     expect(screen.getByText(/DUPR ID is required for your \+1 partner/i)).toBeTruthy();
 
     // Provide Partner DUPR ID -> proceed to Step 2
-    fireEvent.change(screen.getByPlaceholderText('e.g. DUPR-654321'), { target: { value: 'DUPR-222' } });
+    fireEvent.change(duprInputs[1], { target: { value: 'H8NKMP' } });
     fireEvent.submit(form1);
 
     await waitFor(() => {
@@ -185,7 +192,7 @@ describe('TournamentDetails Registration, Partner & Email Verification', () => {
     rerender(
       <TournamentDetails
         tournament={doublesDuprTournament}
-        user={{ uid: 'u-new', name: 'New Player', email: 'new@test.com', phone: '09170001111' }}
+        user={{ uid: 'u-new', name: 'New Player', email: 'new@test.com', phone: '09170001111', duprId: 'G7MKLM' }}
         onBack={vi.fn()}
         onNavigateToLogin={onNavigateToLogin}
       />
@@ -193,6 +200,7 @@ describe('TournamentDetails Registration, Partner & Email Verification', () => {
 
     expect(screen.getByText(/Step 1: Contact Details & Partner/i)).toBeTruthy();
     expect((screen.getByDisplayValue('New Player') as HTMLInputElement).value).toBe('New Player');
+    expect((screen.getByDisplayValue('G7MKLM') as HTMLInputElement).value).toBe('G7MKLM');
     expect(localStorage.getItem('picklepoint_pending_tournament_autostep')).toBeNull();
   });
 });

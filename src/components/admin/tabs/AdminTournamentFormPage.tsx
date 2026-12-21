@@ -18,6 +18,7 @@ import type {
   TournamentType,
 } from '../adminTypes';
 import { OpenPlayRulesPostersManager } from './openplay/OpenPlayRulesPostersManager';
+import { FormattedTextEditor } from './FormattedTextEditor';
 
 interface AdminTournamentFormPageProps {
   editingTournament: TournamentEvent | null;
@@ -595,13 +596,12 @@ export const AdminTournamentFormPage: React.FC<AdminTournamentFormPageProps> = (
             <label htmlFor="tournament-description" className="text-xs font-bold text-slate-300 uppercase tracking-wider">
               Description &amp; Prizes
             </label>
-            <textarea
+            <FormattedTextEditor
               id="tournament-description"
               rows={3}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={setDescription}
               placeholder="Tournament overview, prizes, and format highlights..."
-              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
             />
           </div>
 
@@ -611,13 +611,12 @@ export const AdminTournamentFormPage: React.FC<AdminTournamentFormPageProps> = (
               <FileText className="w-3.5 h-3.5 text-brand-lime" />
               <span>Tournament Guidelines &amp; Rules</span>
             </label>
-            <textarea
+            <FormattedTextEditor
               id="tournament-guidelines"
-              rows={3}
+              rows={4}
               value={guidelines}
-              onChange={(e) => setGuidelines(e.target.value)}
+              onChange={setGuidelines}
               placeholder="Check-in time, match scoring rules, dress code, cancellation policy..."
-              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
             />
           </div>
 
