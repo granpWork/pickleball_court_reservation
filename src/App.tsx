@@ -522,7 +522,40 @@ function App() {
       return;
     }
 
-    // 3. If on root path "/" or view=landing, keep view as landing page
+    const isUserLoggedIn = !!auth?.currentUser || !!localStorage.getItem('picklepoint_session');
+    const pendingTournamentId = localStorage.getItem('picklepoint_pending_tournament_id');
+    const urlTournamentId = params.get('tournamentId');
+
+    // 3. Preserve Tournament view / pending post-login tournament redirect before root "/" fallback
+    if (isUserLoggedIn && pendingTournamentId) {
+      localStorage.removeItem('picklepoint_pending_tournament_id');
+      try {
+        const raw = localStorage.getItem('picklepoint_tournaments');
+        const list = raw ? (JSON.parse(raw) as TournamentEvent[]) : [];
+        const matched = list.find((t) => t.id === pendingTournamentId) || null;
+        if (matched) {
+          setSelectedTournament(matched);
+          window.history.pushState({}, '', `/?tournamentId=${encodeURIComponent(matched.id)}`);
+        }
+      } catch (e) {}
+      setView('tournaments');
+      return;
+    }
+
+    if (urlTournamentId || params.get('view') === 'tournaments' || window.location.pathname === '/tournaments') {
+      if (urlTournamentId && !selectedTournament) {
+        try {
+          const raw = localStorage.getItem('picklepoint_tournaments');
+          const list = raw ? (JSON.parse(raw) as TournamentEvent[]) : [];
+          const matched = list.find((t) => t.id === urlTournamentId) || null;
+          if (matched) setSelectedTournament(matched);
+        } catch (e) {}
+      }
+      setView('tournaments');
+      return;
+    }
+
+    // 3b. If on root path "/" or view=landing, keep view as landing page
     if (window.location.pathname === '/' || params.get('view') === 'landing') {
       if (!params.get('view') || params.get('view') === 'landing') {
         setView('landing');
@@ -531,7 +564,6 @@ function App() {
     }
 
     // 4. URL view parameters for unauthenticated visitors vs logged-in users
-    const isUserLoggedIn = !!auth?.currentUser || !!localStorage.getItem('picklepoint_session');
 
     if (!isUserLoggedIn) {
       if (params.get('view') === 'register' || window.location.pathname === '/register') {
@@ -559,7 +591,8 @@ function App() {
       return;
     }
     if (params.get('tournamentId') || params.get('view') === 'tournaments' || window.location.pathname === '/tournaments') {
-      return 'tournaments';
+      setView('tournaments');
+      return;
     }
     if (params.get('openplay') || params.get('eventId') || params.get('view') === 'openplay' || window.location.pathname === '/open-play') {
       setView('openplay');
@@ -1032,6 +1065,24 @@ function App() {
         return;
       }
 
+      if (searchParams.get('tournamentId')) {
+        const tid = searchParams.get('tournamentId');
+        try {
+          const raw = localStorage.getItem('picklepoint_tournaments');
+          const list = raw ? (JSON.parse(raw) as TournamentEvent[]) : [];
+          const matched = list.find((t) => t.id === tid) || null;
+          setSelectedTournament(matched);
+        } catch (e) {}
+        setView('tournaments');
+        return;
+      }
+
+      if (pathname === '/tournaments' || searchParams.get('view') === 'tournaments') {
+        setSelectedTournament(null);
+        setView('tournaments');
+        return;
+      }
+
       if (openPlayParam) {
         setOpenPlayEventId(openPlayParam);
         setView('openplay');
@@ -1152,6 +1203,7 @@ function App() {
     const pendingCourtId = localStorage.getItem('picklepoint_pending_court_id');
     const pendingOpenPlayId = localStorage.getItem('picklepoint_pending_openplay_id');
     const pendingOpenPlayTab = localStorage.getItem('picklepoint_pending_openplay_tab');
+    const pendingTournamentId = localStorage.getItem('picklepoint_pending_tournament_id');
     const isClientAdminNeedsOnboarding =
       finalRole === 'client_admin' &&
       ((loggedInUser as any).needsOnboarding || !(loggedInUser as any).companyId);
@@ -1169,6 +1221,24 @@ function App() {
       localStorage.removeItem('picklepoint_pending_openplay_tab');
       handleSelectOpenPlayEvent(pendingOpenPlayId, pendingOpenPlayTab || 'waitlist');
       setView('openplay');
+    } else if (pendingTournamentId) {
+      localStorage.removeItem('picklepoint_pending_tournament_id');
+      try {
+        const raw = localStorage.getItem('picklepoint_tournaments');
+        const list = raw ? (JSON.parse(raw) as TournamentEvent[]) : [];
+        let matched = list.find((t) => t.id === pendingTournamentId) || null;
+        if (!matched && isFirebaseConfigured && db) {
+          const snap = await getDoc(doc(db, 'tournaments', pendingTournamentId));
+          if (snap.exists()) {
+            matched = { ...(snap.data() as TournamentEvent), id: snap.id };
+          }
+        }
+        if (matched) {
+          setSelectedTournament(matched);
+          window.history.pushState({}, '', `/?tournamentId=${encodeURIComponent(matched.id)}`);
+        }
+      } catch (e) {}
+      setView('tournaments');
     } else if (updatedUser.isAdmin || updatedUser.email.toLowerCase() === 'admin@picklepoint.com') {
       sessionStorage.removeItem('picklepoint_checkout_details');
       setCheckoutDetails(null);

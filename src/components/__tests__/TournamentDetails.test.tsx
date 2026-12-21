@@ -156,4 +156,37 @@ describe('TournamentDetails Registration, Partner & Email Verification', () => {
     const submitBtn = screen.getByRole('button', { name: /Already Registered/i }) as HTMLButtonElement;
     expect(submitBtn.disabled).toBe(true);
   });
+
+  it('redirects unauthenticated player to login and auto-opens Step 1 once logged in', () => {
+    const onNavigateToLogin = vi.fn();
+
+    const { rerender } = render(
+      <TournamentDetails
+        tournament={doublesDuprTournament}
+        user={null}
+        onBack={vi.fn()}
+        onNavigateToLogin={onNavigateToLogin}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Register Team \(\+1 Partner\)/i }));
+
+    expect(onNavigateToLogin).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('picklepoint_pending_tournament_id')).toBe('trn-doubles-1');
+    expect(localStorage.getItem('picklepoint_pending_tournament_autostep')).toBe('trn-doubles-1');
+
+    // Simulate returning after login/signup -> Step 1 opens automatically with user details filled
+    rerender(
+      <TournamentDetails
+        tournament={doublesDuprTournament}
+        user={{ uid: 'u-new', name: 'New Player', email: 'new@test.com', phone: '09170001111' }}
+        onBack={vi.fn()}
+        onNavigateToLogin={onNavigateToLogin}
+      />
+    );
+
+    expect(screen.getByText(/Step 1: Player Registration/i)).toBeTruthy();
+    expect((screen.getByDisplayValue('New Player') as HTMLInputElement).value).toBe('New Player');
+    expect(localStorage.getItem('picklepoint_pending_tournament_autostep')).toBeNull();
+  });
 });

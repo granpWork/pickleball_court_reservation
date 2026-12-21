@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Trophy,
@@ -89,6 +89,14 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   const [primaryEmail, setPrimaryEmail] = useState(user?.email || '');
   const [primaryDuprId, setPrimaryDuprId] = useState(user?.duprId || '');
 
+  useEffect(() => {
+    if (!user) return;
+    if (user.name) setPrimaryName((prev) => prev || user.name || '');
+    if (user.phone) setPrimaryPhone((prev) => prev || user.phone || '');
+    if (user.email) setPrimaryEmail((prev) => prev || user.email || '');
+    if (user.duprId) setPrimaryDuprId((prev) => prev || user.duprId || '');
+  }, [user]);
+
   // +1 Partner Fields (for Doubles)
   const [includePartner, setIncludePartner] = useState<boolean>(isDoubles);
   const [partnerName, setPartnerName] = useState('');
@@ -127,6 +135,17 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     [tournamentRegs]
   );
   const isFull = filledSpots >= tournament.maxPlayers;
+
+  useEffect(() => {
+    if (!user || alreadyRegistered || isFull) return;
+    try {
+      const autoStepId = localStorage.getItem('picklepoint_pending_tournament_autostep');
+      if (autoStepId === tournament.id) {
+        localStorage.removeItem('picklepoint_pending_tournament_autostep');
+        setStep(1);
+      }
+    } catch (e) {}
+  }, [user, tournament.id, alreadyRegistered, isFull]);
   const spotsRemaining = Math.max(0, tournament.maxPlayers - filledSpots);
   const capacityPercent = tournament.maxPlayers > 0
     ? Math.min(100, Math.round((filledSpots / tournament.maxPlayers) * 100))
@@ -140,6 +159,18 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     try { navigator.clipboard?.writeText(url); } catch (e) {}
     setCopiedShare(true);
     setTimeout(() => setCopiedShare(false), 2000);
+  };
+
+  const handleStartRegistration = () => {
+    if (!user) {
+      try {
+        localStorage.setItem('picklepoint_pending_tournament_id', tournament.id);
+        localStorage.setItem('picklepoint_pending_tournament_autostep', tournament.id);
+      } catch (e) {}
+      onNavigateToLogin();
+      return;
+    }
+    setStep(1);
   };
 
   const validateStep1 = (): boolean => {
@@ -628,7 +659,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                   <button
                     type="button"
                     disabled={isFull}
-                    onClick={() => setStep(1)}
+                    onClick={handleStartRegistration}
                     className="px-7 py-3.5 rounded-2xl bg-brand-lime text-dark-bg font-black text-xs sm:text-sm uppercase tracking-wider hover:bg-[#a6e224] transition-all cursor-pointer shadow-lg shadow-brand-lime/20 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {isFull ? 'Tournament Full' : isDoubles ? 'Register Team (+1 Partner)' : 'Register Now'}
