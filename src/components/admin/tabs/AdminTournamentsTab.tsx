@@ -39,6 +39,8 @@ interface AdminTournamentsTabProps {
   onToggleStatus: (tournament: TournamentEvent) => void;
   onCopyShareLink: (tournamentId: string) => void;
   onViewReceipt: (imageUrl: string) => void;
+  onUpdateRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  onDeleteRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
   formatTime12h: (timeStr: string) => string;
@@ -67,6 +69,8 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
   onToggleStatus,
   onCopyShareLink,
   onViewReceipt,
+  onUpdateRegistration,
+  onDeleteRegistration,
   onNavigateToCheckouts,
   formatEventDateLong,
   formatTime12h,
@@ -129,6 +133,8 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
         onToggleStatus={onToggleStatus}
         onCopyShareLink={onCopyShareLink}
         onViewReceipt={onViewReceipt}
+        onUpdateRegistration={onUpdateRegistration}
+        onDeleteRegistration={onDeleteRegistration}
         onNavigateToCheckouts={onNavigateToCheckouts}
         formatEventDateLong={formatEventDateLong}
         formatTime12h={formatTime12h}

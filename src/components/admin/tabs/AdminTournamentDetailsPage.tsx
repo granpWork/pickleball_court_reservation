@@ -45,6 +45,8 @@ interface AdminTournamentDetailsPageProps {
   onToggleStatus: (tournament: TournamentEvent) => void;
   onCopyShareLink: (tournamentId: string) => void;
   onViewReceipt: (imageUrl: string) => void;
+  onUpdateRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  onDeleteRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
   formatTime12h: (timeStr: string) => string;
@@ -62,12 +64,109 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
   onToggleStatus,
   onCopyShareLink,
   onViewReceipt,
+  onUpdateRegistration,
+  onDeleteRegistration,
   onNavigateToCheckouts,
   formatEventDateLong,
   formatTime12h,
 }) => {
   const [copied, setCopied] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [editingReg, setEditingReg] = useState<TournamentRegistration | null>(null);
+  const [deletingReg, setDeletingReg] = useState<TournamentRegistration | null>(null);
+  const [editPrimaryName, setEditPrimaryName] = useState('');
+  const [editPrimaryEmail, setEditPrimaryEmail] = useState('');
+  const [editPrimaryPhone, setEditPrimaryPhone] = useState('');
+  const [editPrimaryDupr, setEditPrimaryDupr] = useState('');
+  const [editPartnerName, setEditPartnerName] = useState('');
+  const [editPartnerEmail, setEditPartnerEmail] = useState('');
+  const [editPartnerPhone, setEditPartnerPhone] = useState('');
+  const [editPartnerDupr, setEditPartnerDupr] = useState('');
+  const [rosterActionBusy, setRosterActionBusy] = useState(false);
+  const [rosterEditError, setRosterEditError] = useState<string | null>(null);
+
+  const openEditRegModal = (reg: TournamentRegistration) => {
+    setRosterEditError(null);
+    setEditingReg(reg);
+    setEditPrimaryName(reg.primaryPlayer.name || '');
+    setEditPrimaryEmail(reg.primaryPlayer.email || '');
+    setEditPrimaryPhone(reg.primaryPlayer.phone || '');
+    setEditPrimaryDupr(reg.primaryPlayer.duprId || '');
+    setEditPartnerName(reg.partnerPlayer?.name || '');
+    setEditPartnerEmail(reg.partnerPlayer?.email || '');
+    setEditPartnerPhone(reg.partnerPlayer?.phone || '');
+    setEditPartnerDupr(reg.partnerPlayer?.duprId || '');
+  };
+
+  const handleSaveRosterEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingReg || !onUpdateRegistration) return;
+    setRosterEditError(null);
+    if (!editPrimaryName.trim() || !editPrimaryEmail.trim() || !editPrimaryPhone.trim()) {
+      setRosterEditError('Primary player name, email, and phone are required.');
+      return;
+    }
+    const hasPartnerSection = Boolean(editingReg.partnerPlayer || tournament.matchFormat === 'doubles');
+    if (hasPartnerSection && (!editPartnerName.trim() || !editPartnerEmail.trim() || !editPartnerPhone.trim())) {
+      setRosterEditError('Partner name, email, and phone are required for doubles entries.');
+      return;
+    }
+    if (
+      hasPartnerSection &&
+      editPartnerEmail.trim().toLowerCase() === editPrimaryEmail.trim().toLowerCase()
+    ) {
+      setRosterEditError('Partner email must be different from primary player email.');
+      return;
+    }
+
+    setRosterActionBusy(true);
+    try {
+      const updatedReg: TournamentRegistration = {
+        ...editingReg,
+        primaryPlayer: {
+          ...editingReg.primaryPlayer,
+          name: editPrimaryName.trim(),
+          email: editPrimaryEmail.trim().toLowerCase(),
+          phone: editPrimaryPhone.trim(),
+          ...(editPrimaryDupr.trim() ? { duprId: editPrimaryDupr.trim() } : { duprId: undefined }),
+        },
+        ...(hasPartnerSection
+          ? {
+              partnerPlayer: {
+                ...(editingReg.partnerPlayer || {
+                  name: '',
+                  email: '',
+                  phone: '',
+                  isRegisteredUser: false,
+                  emailVerified: false,
+                }),
+                name: editPartnerName.trim(),
+                email: editPartnerEmail.trim().toLowerCase(),
+                phone: editPartnerPhone.trim(),
+                ...(editPartnerDupr.trim() ? { duprId: editPartnerDupr.trim() } : { duprId: undefined }),
+              },
+            }
+          : {}),
+      };
+      await onUpdateRegistration(updatedReg);
+      setEditingReg(null);
+    } catch (err) {
+      setRosterEditError((err as Error).message || 'Failed to update roster entry.');
+    } finally {
+      setRosterActionBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteReg = async () => {
+    if (!deletingReg || !onDeleteRegistration) return;
+    setRosterActionBusy(true);
+    try {
+      await onDeleteRegistration(deletingReg);
+      setDeletingReg(null);
+    } finally {
+      setRosterActionBusy(false);
+    }
+  };
   const [isJsonModalOpen, setIsJsonModalOpen] = useState(false);
   const [jsonCopied, setJsonCopied] = useState(false);
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
@@ -681,12 +780,231 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                       </div>
                     )}
                   </div>
+
+                  {canModify && (onUpdateRegistration || onDeleteRegistration) && (
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {onUpdateRegistration && (
+                        <button
+                          type="button"
+                          onClick={() => openEditRegModal(reg)}
+                          className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:border-brand-lime hover:text-brand-lime text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+                      )}
+                      {onDeleteRegistration && (
+                        <button
+                          type="button"
+                          onClick={() => setDeletingReg(reg)}
+                          className="px-3 py-2 rounded-xl bg-red-950/40 border border-red-900/50 text-red-300 hover:bg-red-900/50 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
       </div>
+
+      {/* Edit Roster Entry Modal */}
+      {editingReg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
+          <form
+            onSubmit={handleSaveRosterEdit}
+            className="glass-panel border border-slate-800 rounded-3xl max-w-lg w-full p-6 bg-dark-bg space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Edit2 className="w-4 h-4 text-brand-lime" /> Edit Team / Player
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingReg(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {rosterEditError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs">
+                {rosterEditError}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div className="text-[11px] font-black uppercase tracking-wider text-brand-lime">
+                Primary Player
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editPrimaryName}
+                    onChange={(e) => setEditPrimaryName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">Mobile Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={editPrimaryPhone}
+                    onChange={(e) => setEditPrimaryPhone(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={editPrimaryEmail}
+                    onChange={(e) => setEditPrimaryEmail(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">DUPR ID</label>
+                  <input
+                    type="text"
+                    value={editPrimaryDupr}
+                    onChange={(e) => setEditPrimaryDupr(e.target.value)}
+                    placeholder="e.g. G7MKLM"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {(editingReg.partnerPlayer || tournament.matchFormat === 'doubles') && (
+              <div className="space-y-3 pt-3 border-t border-slate-800">
+                <div className="text-[11px] font-black uppercase tracking-wider text-cyan-300">
+                  Partner (+1)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={editPartnerName}
+                      onChange={(e) => setEditPartnerName(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner Mobile *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={editPartnerPhone}
+                      onChange={(e) => setEditPartnerPhone(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner Email *</label>
+                    <input
+                      type="email"
+                      required
+                      value={editPartnerEmail}
+                      onChange={(e) => setEditPartnerEmail(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner DUPR ID</label>
+                    <input
+                      type="text"
+                      value={editPartnerDupr}
+                      onChange={(e) => setEditPartnerDupr(e.target.value)}
+                      placeholder="e.g. G7MKLM"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={rosterActionBusy}
+                onClick={() => setEditingReg(null)}
+                className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={rosterActionBusy}
+                className="px-5 py-2 rounded-xl bg-brand-lime text-dark-bg text-xs font-extrabold uppercase tracking-wider hover:bg-[#a6e224] cursor-pointer disabled:opacity-50"
+              >
+                {rosterActionBusy ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Delete Roster Confirmation Modal */}
+      {deletingReg && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
+          <div className="glass-panel border border-slate-800 rounded-3xl max-w-md w-full p-6 bg-dark-bg space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-red-400" /> Remove Roster Entry
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeletingReg(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Are you sure you want to remove{' '}
+              <span className="font-bold text-white">{deletingReg.primaryPlayer.name}</span>
+              {deletingReg.partnerPlayer ? (
+                <>
+                  {' '}
+                  &amp; <span className="font-bold text-cyan-300">{deletingReg.partnerPlayer.name}</span>
+                </>
+              ) : null}{' '}
+              from this tournament? This frees up their player spot(s) and removes the entry from Checkouts.
+            </p>
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={rosterActionBusy}
+                onClick={() => setDeletingReg(null)}
+                className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rosterActionBusy}
+                onClick={handleConfirmDeleteReg}
+                className="px-5 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold uppercase tracking-wider cursor-pointer disabled:opacity-50"
+              >
+                {rosterActionBusy ? 'Removing...' : 'Delete Entry'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* QR Code Modal */}
       {isQrModalOpen && (

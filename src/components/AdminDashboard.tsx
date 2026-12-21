@@ -8038,6 +8038,48 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     try { navigator.clipboard?.writeText(shareUrl); } catch (e) {}
   };
 
+  const handleUpdateTournamentRosterEntry = async (updatedReg: TournamentRegistration) => {
+    const cleanParticipant = (p: TournamentRegistration['primaryPlayer']) => ({
+      name: p.name.trim(),
+      email: p.email.trim().toLowerCase(),
+      phone: p.phone.trim(),
+      ...(p.duprId?.trim() ? { duprId: p.duprId.trim() } : {}),
+      isRegisteredUser: p.isRegisteredUser,
+      emailVerified: p.emailVerified,
+      ...(p.verificationToken ? { verificationToken: p.verificationToken } : {}),
+    });
+
+    const payload: TournamentRegistration = {
+      ...updatedReg,
+      primaryPlayer: cleanParticipant(updatedReg.primaryPlayer),
+      ...(updatedReg.partnerPlayer ? { partnerPlayer: cleanParticipant(updatedReg.partnerPlayer) } : {}),
+    };
+
+    if (isFirebaseConfigured && db) {
+      await setDoc(doc(db, 'tournament_registrations', payload.id), payload, { merge: true });
+    }
+
+    setTournamentRegistrations((prev) => {
+      const next = prev.map((r) => (r.id === payload.id ? payload : r));
+      try { localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  const handleDeleteTournamentRosterEntry = async (reg: TournamentRegistration) => {
+    if (isFirebaseConfigured && db) {
+      await deleteDoc(doc(db, 'tournament_registrations', reg.id));
+    }
+
+    setTournamentRegistrations((prev) => {
+      const next = prev.filter((r) => r.id !== reg.id);
+      try { localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(next)); } catch {}
+      return next;
+    });
+
+    setBookings((prev) => prev.filter((b) => b.id !== reg.id && b.bookingReference !== reg.id));
+  };
+
   // 2b. Scoped Match Matrix Events (includes both dedicated match matrices & open play events for this company)
   const effectiveAdminMatrixEvents = openPlayEvents.filter((ev) => {
     return isEventInTargetCompany(ev);
@@ -9716,6 +9758,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               onToggleStatus={handleToggleTournamentStatus}
               onCopyShareLink={handleCopyTournamentShareLink}
               onViewReceipt={(receiptUrl) => setReceiptLightboxImage(receiptUrl)}
+              onUpdateRegistration={handleUpdateTournamentRosterEntry}
+              onDeleteRegistration={handleDeleteTournamentRosterEntry}
               onNavigateToCheckouts={() => {
                 setSelectedTournamentForDetails(null);
                 setCheckoutCategoryFilter('tournament');

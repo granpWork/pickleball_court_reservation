@@ -101,6 +101,55 @@ function App() {
     return null;
   });
   const [tournamentVerificationBanner, setTournamentVerificationBanner] = useState<string | null>(null);
+  const [loadingSharedTournament, setLoadingSharedTournament] = useState<boolean>(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const tid = params.get('tournamentId');
+    if (!tid) return;
+    if (selectedTournament?.id === tid) return;
+
+    let cachedMatch: TournamentEvent | null = null;
+    try {
+      const s = localStorage.getItem('picklepoint_tournaments');
+      if (s) {
+        const list = JSON.parse(s) as TournamentEvent[];
+        cachedMatch = list.find((t) => t.id === tid) || null;
+      }
+    } catch {}
+
+    if (cachedMatch) {
+      setSelectedTournament(cachedMatch);
+      return;
+    }
+
+    if (!isFirebaseConfigured || !db) return;
+    let cancelled = false;
+    setLoadingSharedTournament(true);
+    getDoc(doc(db, 'tournaments', tid))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          const loaded = { ...(snap.data() as TournamentEvent), id: snap.id };
+          setSelectedTournament(loaded);
+          try {
+            const raw = localStorage.getItem('picklepoint_tournaments');
+            const list = raw ? (JSON.parse(raw) as TournamentEvent[]) : [];
+            if (!list.some((t) => t.id === loaded.id)) {
+              localStorage.setItem('picklepoint_tournaments', JSON.stringify([...list, loaded]));
+            }
+          } catch {}
+        }
+      })
+      .catch((err) => console.warn('Failed to fetch shared tournament:', err))
+      .finally(() => {
+        if (!cancelled) setLoadingSharedTournament(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentView, selectedTournament?.id]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1066,12 +1115,23 @@ function App() {
       }
 
       if (searchParams.get('tournamentId')) {
-        const tid = searchParams.get('tournamentId');
+        const tid = searchParams.get('tournamentId')!;
         try {
           const raw = localStorage.getItem('picklepoint_tournaments');
           const list = raw ? (JSON.parse(raw) as TournamentEvent[]) : [];
           const matched = list.find((t) => t.id === tid) || null;
           setSelectedTournament(matched);
+          if (!matched && isFirebaseConfigured && db) {
+            setLoadingSharedTournament(true);
+            getDoc(doc(db, 'tournaments', tid))
+              .then((snap) => {
+                if (snap.exists()) {
+                  setSelectedTournament({ ...(snap.data() as TournamentEvent), id: snap.id });
+                }
+              })
+              .catch(() => {})
+              .finally(() => setLoadingSharedTournament(false));
+          }
         } catch (e) {}
         setView('tournaments');
         return;
@@ -1493,7 +1553,12 @@ function App() {
       <div className="min-h-screen bg-dark-bg text-slate-100 flex flex-col selection:bg-brand-lime selection:text-dark-bg">
         <Header user={user} onLogout={handleLogout} setView={handleSetView} currentView={currentView} />
         <main className="flex-grow">
-          {selectedTournament ? (
+          {loadingSharedTournament && !selectedTournament ? (
+            <div className="pt-32 pb-20 flex flex-col items-center justify-center gap-3 text-slate-400">
+              <div className="w-8 h-8 border-2 border-brand-lime border-t-transparent rounded-full animate-spin" />
+              <span className="text-xs font-bold uppercase tracking-wider">Loading tournament details...</span>
+            </div>
+          ) : selectedTournament ? (
             <TournamentDetails
               tournament={selectedTournament}
               user={user}
