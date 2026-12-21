@@ -24,6 +24,7 @@ import {
   isEventInTargetCompany as checkEventInTargetCompany,
   isBookingInTargetCompany as checkBookingInTargetCompany,
   deduplicateById,
+  buildCompanyScopedUsers,
 } from '../utils/tenantScopingUtils';
 import { AdminModalAlert, type AdminModalAlertData } from './admin/modals/AdminModalAlert';
 import { AdminContactSupportModal } from './admin/modals/AdminContactSupportModal';
@@ -8225,8 +8226,27 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     return false;
   };
 
-  // 6. Scoped Users (When company filter is active: facility staff and team members only)
-  const effectiveAdminUsers = filteredUsers.filter(isStaffMemberInTargetCompany);
+  // 6. Scoped Users (facility staff + players who booked courts, joined Open Play, or registered in Tournaments for this company)
+  const effectiveAdminUsers = useMemo(
+    () =>
+      buildCompanyScopedUsers({
+        users: filteredUsers,
+        isSuperAdmin,
+        targetScopedCompany,
+        isStaffMember: isStaffMemberInTargetCompany,
+        bookings: effectiveAdminBookings,
+        openPlayRegistrations: effectiveAdminOpenPlayRegistrations as any[],
+        tournamentRegistrations: effectiveAdminTournamentRegistrations,
+      }),
+    [
+      filteredUsers,
+      isSuperAdmin,
+      targetScopedCompany,
+      effectiveAdminBookings,
+      effectiveAdminOpenPlayRegistrations,
+      effectiveAdminTournamentRegistrations,
+    ]
+  );
 
   const validAdminCompanies = companies.filter((c) => !isGenericStubComp(c));
 

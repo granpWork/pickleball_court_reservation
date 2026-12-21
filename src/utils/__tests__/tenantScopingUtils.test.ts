@@ -5,8 +5,9 @@ import {
   isBookingInTargetCompany,
   deduplicateById,
   resolveCheckoutStatus,
+  buildCompanyScopedUsers,
 } from '../tenantScopingUtils';
-import type { Booking, Company, Court } from '../../components/admin/adminTypes';
+import type { Booking, Company, Court, TournamentRegistration, UserAccount } from '../../components/admin/adminTypes';
 import type { OpenPlayEvent } from '../../components/OpenPlayDetails';
 
 const companyA: Company = {
@@ -221,6 +222,82 @@ describe('Checkout status precedence', () => {
     });
 
     expect(visibleToB).toBe(false);
+  });
+
+  it('includes company-associated players from court bookings, Open Play, and Tournaments (including walk-ins) while isolating other companies', () => {
+    const users: UserAccount[] = [
+      { uid: 'staff-a', name: 'Staff A', email: 'admin.a@alpha.com', role: 'client_admin', companyId: 'comp-a' },
+      { uid: 'player-court', name: 'Court Renter', email: 'renter@test.com', role: 'player' },
+      { uid: 'player-op', name: 'OP Player', email: 'op@test.com', role: 'player' },
+      { uid: 'player-other', name: 'Beta Only Player', email: 'betaonly@test.com', role: 'player' },
+    ];
+
+    const bookingsA: Booking[] = [
+      {
+        id: 'bk-1',
+        courtId: 'court-a1',
+        courtName: 'Alpha Court 1',
+        companyId: 'comp-a',
+        date: '2026-12-20',
+        slots: ['08:00 AM - 09:00 AM'],
+        totalCost: 200,
+        status: 'approved',
+        createdAt: '2026-12-20T00:00:00Z',
+        user: { uid: 'player-court', name: 'Court Renter', email: 'renter@test.com' },
+      },
+    ];
+
+    const openPlayRegsA = [
+      { id: 'opr-1', userId: 'player-op', playerName: 'OP Player', playerEmail: 'op@test.com' },
+    ];
+
+    const tournamentRegsA: TournamentRegistration[] = [
+      {
+        id: 'treg-1',
+        tournamentId: 'trn-1',
+        tournamentName: 'Alpha Mini',
+        matchFormat: 'doubles',
+        primaryPlayer: {
+          name: 'Walkin Primary',
+          email: 'walkin.primary@test.com',
+          phone: '09171112222',
+          isRegisteredUser: false,
+          emailVerified: false,
+        },
+        partnerPlayer: {
+          name: 'Walkin Partner',
+          email: 'walkin.partner@test.com',
+          phone: '09181112222',
+          isRegisteredUser: false,
+          emailVerified: false,
+        },
+        totalPlayers: 2,
+        totalAmount: 1000,
+        paymentMethod: 'gcash',
+        paymentStatus: 'paid',
+        status: 'confirmed',
+        companyId: 'comp-a',
+        createdAt: '2026-12-20T00:00:00Z',
+      },
+    ];
+
+    const scopedA = buildCompanyScopedUsers({
+      users,
+      isSuperAdmin: false,
+      targetScopedCompany: companyA,
+      isStaffMember: (u) => u.companyId === 'comp-a',
+      bookings: bookingsA,
+      openPlayRegistrations: openPlayRegsA,
+      tournamentRegistrations: tournamentRegsA,
+    });
+
+    const emails = scopedA.map((u) => u.email);
+    expect(emails).toContain('admin.a@alpha.com');
+    expect(emails).toContain('renter@test.com');
+    expect(emails).toContain('op@test.com');
+    expect(emails).toContain('walkin.primary@test.com');
+    expect(emails).toContain('walkin.partner@test.com');
+    expect(emails).not.toContain('betaonly@test.com');
   });
 });
 
