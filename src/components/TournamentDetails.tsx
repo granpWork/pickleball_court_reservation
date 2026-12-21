@@ -20,6 +20,9 @@ import {
   CheckCircle2,
   FileText,
   ZoomIn,
+  Copy,
+  QrCode,
+  ArrowRight,
 } from 'lucide-react';
 import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
@@ -62,6 +65,22 @@ function formatTime12h(timeStr?: string): string {
   return `${h12}:${mStr || '00'} ${ampm}`;
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = stripUndefinedDeep(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
 export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   tournament,
   user,
@@ -78,10 +97,15 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     } catch { return []; }
   });
 
-  // 0 = Event Details Showcase, 1 = Player/Partner Form, 2 = GCash Checkout, 3 = Confirmation
-  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
+  // 0 = Event Details Showcase
+  // 1 = Step 1: Player & Partner Details
+  // 2 = Step 2: GCash Payment Account & QR
+  // 3 = Step 3: Reference Number & Receipt Upload
+  // 4 = Confirmation & Email Verification Notices
+  const [step, setStep] = useState<0 | 1 | 2 | 3 | 4>(0);
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [copiedGcashNum, setCopiedGcashNum] = useState(false);
 
   // Primary Player Fields
   const [primaryName, setPrimaryName] = useState(user?.name || '');
@@ -146,6 +170,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
       }
     } catch (e) {}
   }, [user, tournament.id, alreadyRegistered, isFull]);
+
   const spotsRemaining = Math.max(0, tournament.maxPlayers - filledSpots);
   const capacityPercent = tournament.maxPlayers > 0
     ? Math.min(100, Math.round((filledSpots / tournament.maxPlayers) * 100))
@@ -159,6 +184,13 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     try { navigator.clipboard?.writeText(url); } catch (e) {}
     setCopiedShare(true);
     setTimeout(() => setCopiedShare(false), 2000);
+  };
+
+  const handleCopyGcashNumber = () => {
+    if (!tournament.gcashNumber) return;
+    try { navigator.clipboard?.writeText(tournament.gcashNumber); } catch (e) {}
+    setCopiedGcashNum(true);
+    setTimeout(() => setCopiedGcashNum(false), 2000);
   };
 
   const handleStartRegistration = () => {
@@ -230,10 +262,14 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     return true;
   };
 
-  const handleContinueToCheckout = (e: React.FormEvent) => {
+  const handleContinueFromStep1 = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateStep1()) return;
-    setStep(2);
+    if (totalAmount === 0) {
+      setStep(3);
+    } else {
+      setStep(2);
+    }
   };
 
   const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -308,10 +344,10 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         name: primaryName.trim(),
         email: pEmailNorm,
         phone: primaryPhone.trim(),
-        duprId: primaryDuprId.trim() || undefined,
+        ...(primaryDuprId.trim() ? { duprId: primaryDuprId.trim() } : {}),
         isRegisteredUser: primaryIsRegistered,
         emailVerified: primaryIsRegistered,
-        verificationToken: primaryToken,
+        ...(primaryToken ? { verificationToken: primaryToken } : {}),
       };
 
       let partnerPlayer: TournamentParticipant | undefined;
@@ -326,36 +362,35 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
           name: partnerName.trim(),
           email: gEmailNorm,
           phone: partnerPhone.trim(),
-          duprId: partnerDuprId.trim() || undefined,
+          ...(partnerDuprId.trim() ? { duprId: partnerDuprId.trim() } : {}),
           isRegisteredUser: partnerIsRegistered,
           emailVerified: partnerIsRegistered,
-          verificationToken: partnerToken,
+          ...(partnerToken ? { verificationToken: partnerToken } : {}),
         };
       }
 
-      const registration: TournamentRegistration = {
+      const registration: TournamentRegistration = stripUndefinedDeep({
         id: regId,
         tournamentId: tournament.id,
         tournamentName: tournament.name,
         matchFormat: tournament.matchFormat,
-        userId: user?.uid,
+        ...(user?.uid ? { userId: user.uid } : {}),
         primaryPlayer,
-        partnerPlayer,
+        ...(partnerPlayer ? { partnerPlayer } : {}),
         totalPlayers,
         totalAmount,
         paymentMethod: totalAmount > 0 ? 'gcash' : 'free',
         paymentStatus: totalAmount > 0 ? 'pending_verification' : 'paid',
-        gcashReferenceNumber: totalAmount > 0 ? gcashReferenceNumber : undefined,
-        receiptImageUrl: totalAmount > 0 ? receiptImageUrl || undefined : undefined,
+        ...(totalAmount > 0 ? { gcashReferenceNumber } : {}),
+        ...(totalAmount > 0 && receiptImageUrl ? { receiptImageUrl } : {}),
         status: totalAmount > 0 ? 'pending' : 'confirmed',
-        companyId: tournament.companyId,
-        companyName: tournament.companyName,
+        ...(tournament.companyId ? { companyId: tournament.companyId } : {}),
+        ...(tournament.companyName ? { companyName: tournament.companyName } : {}),
         createdAt: new Date().toISOString(),
-      };
+      });
 
       if (isFirebaseConfigured && db) {
-        const cleanReg = Object.fromEntries(Object.entries(registration).filter(([_, v]) => v !== undefined));
-        await setDoc(doc(db, 'tournament_registrations', regId), cleanReg);
+        await setDoc(doc(db, 'tournament_registrations', regId), stripUndefinedDeep(registration));
       }
 
       const nextRegs = [...registrations, registration];
@@ -399,7 +434,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
       }
 
       setVerificationNotices(notices);
-      setStep(3);
+      setStep(4);
     } catch (err) {
       console.error('Failed to submit tournament registration:', err);
       setErrorMessage('Failed to complete registration: ' + (err as Error).message);
@@ -409,9 +444,9 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   };
 
   return (
-    <section className="pt-28 pb-20 px-4 sm:px-6 max-w-5xl mx-auto min-h-screen text-left">
+    <section className="pt-20 sm:pt-28 pb-24 sm:pb-20 px-3 sm:px-6 max-w-6xl mx-auto min-h-screen text-left">
       {/* Top Back Bar */}
-      <div className="flex items-center justify-between gap-3 mb-5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 sm:mb-5">
         <button
           type="button"
           onClick={step === 0 ? onBack : () => setStep(0)}
@@ -671,286 +706,424 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         </div>
       )}
 
-      {/* REGISTRATION & CHECKOUT STEPS HEADER */}
-      {step >= 1 && (
-        <>
-          {errorMessage && (
-            <div className="mb-5 p-3.5 rounded-2xl bg-red-950/40 border border-red-800/60 text-xs text-red-300 font-semibold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{errorMessage}</span>
+      {/* OPEN PLAY-STYLE 2-COLUMN CHECKOUT (STEPS 1, 2, 3) */}
+      {step >= 1 && step <= 3 && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+          {/* MOBILE COMPACT SUMMARY BANNER */}
+          <div className="lg:hidden glass-panel border border-slate-800 rounded-2xl p-3.5 bg-slate-900/60 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime">
+                {tournament.tournamentType} &bull; {isDoubles ? 'Doubles (+1)' : 'Singles'}
+              </div>
+              <div className="text-sm font-bold text-white truncate">{tournament.name}</div>
+              <div className="text-[11px] text-slate-400 truncate">
+                {tournament.eventDate} &bull; {formatTime12h(tournament.startTime)} - {formatTime12h(tournament.endTime)}
+              </div>
             </div>
-          )}
-
-          {!user && step < 3 && (
-            <div className="mb-5 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs text-amber-200">
-                Sign in for faster registration, or continue as a player and we will send an email verification link if your email is not yet registered.
-              </p>
-              <button
-                type="button"
-                onClick={onNavigateToLogin}
-                className="px-4 py-2 rounded-xl bg-amber-500 text-dark-bg text-xs font-extrabold cursor-pointer shrink-0"
-              >
-                Sign In
-              </button>
-            </div>
-          )}
-        </>
-      )}
-
-      {/* STEP 1: PLAYER & PARTNER REGISTRATION */}
-      {step === 1 && (
-        <form onSubmit={handleContinueToCheckout} className="glass-panel border border-slate-800 rounded-3xl p-6 space-y-6 bg-slate-900/40">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-            <div>
-              <h2 className="text-lg font-bold text-white">Step 1: Player Registration — {tournament.name}</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {isDoubles
-                  ? 'Register once with your +1 Partner. Full Name, Mobile Number, and Valid Email are required for both players.'
-                  : 'Single division: register 1 player spot (1 registration per player).'}
-              </p>
-            </div>
-            <div className="text-right">
-              <div className="text-[10px] font-bold text-slate-400 uppercase">Total Entry</div>
-              <div className="text-lg font-black text-brand-lime">
+            <div className="text-right shrink-0">
+              <div className="text-[10px] font-bold text-slate-400 uppercase">Total</div>
+              <div className="text-base font-black text-brand-lime">
                 {totalAmount > 0 ? `₱${totalAmount.toLocaleString()}` : 'FREE'}
               </div>
             </div>
           </div>
 
-          {/* Primary Player */}
-          <div className="space-y-4">
-            <h3 className="text-xs font-black uppercase tracking-wider text-brand-lime">Primary Player</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-300">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={primaryName}
-                  onChange={(e) => setPrimaryName(e.target.value)}
-                  placeholder="Juan Dela Cruz"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+          {/* LEFT COLUMN (7 cols): 3-Step Checkout Flow */}
+          <div className="lg:col-span-7 space-y-4 sm:space-y-5">
+            {/* Step Progress Bar */}
+            <div className="glass-panel border border-slate-800 rounded-2xl p-3.5 sm:p-4 bg-slate-900/50">
+              <div className="flex items-center justify-between gap-2 text-[11px] sm:text-xs font-bold mb-2">
+                <span className={step === 1 ? 'text-brand-lime' : 'text-slate-400'}>1. Player &amp; Partner</span>
+                <span className={step === 2 ? 'text-brand-lime' : 'text-slate-400'}>2. GCash Pay</span>
+                <span className={step === 3 ? 'text-brand-lime' : 'text-slate-400'}>3. Receipt</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-950 overflow-hidden">
+                <div
+                  className="h-full bg-brand-lime transition-all duration-300"
+                  style={{ width: `${(step / 3) * 100}%` }}
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-300">Mobile Number *</label>
-                <input
-                  type="tel"
-                  required
-                  value={primaryPhone}
-                  onChange={(e) => setPrimaryPhone(e.target.value)}
-                  placeholder="09171234567"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-300">Valid Email Address *</label>
-                <input
-                  type="email"
-                  required
-                  value={primaryEmail}
-                  onChange={(e) => setPrimaryEmail(e.target.value)}
-                  placeholder="player@example.com"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
-                />
-              </div>
-              {requiresDupr && (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-amber-300">DUPR ID *</label>
-                  <input
-                    type="text"
-                    required
-                    value={primaryDuprId}
-                    onChange={(e) => setPrimaryDuprId(e.target.value)}
-                    placeholder="e.g. DUPR-123456"
-                    className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-              )}
             </div>
-          </div>
 
-          {/* +1 Partner Section (for Doubles) */}
-          {isDoubles && (
-            <div className="space-y-4 pt-4 border-t border-slate-800">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                  <UserPlus className="w-4 h-4" /> +1 Partner (Doubles Teammate)
-                </h3>
-                <label className="inline-flex items-center gap-2 text-xs text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={includePartner}
-                    onChange={(e) => setIncludePartner(e.target.checked)}
-                    className="w-4 h-4 accent-[#a6e224]"
-                  />
-                  <span>Include +1 Partner</span>
-                </label>
+            {errorMessage && (
+              <div className="p-3.5 rounded-2xl bg-red-950/40 border border-red-800/60 text-xs text-red-300 font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errorMessage}</span>
               </div>
+            )}
 
-              {includePartner && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300">Partner Full Name *</label>
-                    <input
-                      type="text"
-                      required
-                      value={partnerName}
-                      onChange={(e) => setPartnerName(e.target.value)}
-                      placeholder="Maria Santos"
-                      className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300">Partner Mobile Number *</label>
-                    <input
-                      type="tel"
-                      required
-                      value={partnerPhone}
-                      onChange={(e) => setPartnerPhone(e.target.value)}
-                      placeholder="09189998888"
-                      className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-slate-300">Partner Valid Email Address *</label>
-                    <input
-                      type="email"
-                      required
-                      value={partnerEmail}
-                      onChange={(e) => setPartnerEmail(e.target.value)}
-                      placeholder="partner@example.com"
-                      className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
-                    />
-                  </div>
-                  {requiresDupr && (
+            {/* STEP 1: Contact Details & Partner Options */}
+            {step === 1 && (
+              <form onSubmit={handleContinueFromStep1} className="glass-panel border border-slate-800 rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-5 sm:space-y-6 bg-slate-900/40">
+                <div>
+                  <h2 className="text-lg font-bold text-white">Step 1: Contact Details &amp; Partner</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {isDoubles
+                      ? 'Provide your details and your +1 Partner details below.'
+                      : 'Provide your player registration details below.'}
+                  </p>
+                </div>
+
+                {/* Primary Player */}
+                <div className="space-y-4">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-brand-lime">Primary Player</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-amber-300">Partner DUPR ID *</label>
+                      <label className="text-xs font-bold text-slate-300">Full Name *</label>
                       <input
                         type="text"
                         required
-                        value={partnerDuprId}
-                        onChange={(e) => setPartnerDuprId(e.target.value)}
-                        placeholder="e.g. DUPR-654321"
-                        className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
+                        value={primaryName}
+                        onChange={(e) => setPrimaryName(e.target.value)}
+                        placeholder="Juan Dela Cruz"
+                        className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
                       />
                     </div>
-                  )}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-300">Mobile Number *</label>
+                      <input
+                        type="tel"
+                        required
+                        value={primaryPhone}
+                        onChange={(e) => setPrimaryPhone(e.target.value)}
+                        placeholder="09171234567"
+                        className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-300">Valid Email Address *</label>
+                      <input
+                        type="email"
+                        required
+                        value={primaryEmail}
+                        onChange={(e) => setPrimaryEmail(e.target.value)}
+                        placeholder="player@example.com"
+                        className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                      />
+                    </div>
+                    {requiresDupr && (
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-amber-300">DUPR ID *</label>
+                        <input
+                          type="text"
+                          required
+                          value={primaryDuprId}
+                          onChange={(e) => setPrimaryDuprId(e.target.value)}
+                          placeholder="e.g. DUPR-123456"
+                          className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
+                        />
+                      </div>
+                    )}
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
 
-          <div className="pt-4 border-t border-slate-800 flex justify-between items-center">
-            <button
-              type="button"
-              onClick={() => setStep(0)}
-              className="px-4 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isFull || alreadyRegistered}
-              className="px-6 py-3 rounded-xl bg-brand-lime text-dark-bg font-extrabold text-xs uppercase tracking-wider hover:bg-[#a6e224] transition-all cursor-pointer disabled:opacity-50"
-            >
-              {alreadyRegistered ? 'Already Registered' : isFull ? 'Tournament Full' : 'Proceed to Checkout'}
-            </button>
-          </div>
-        </form>
-      )}
+                {/* +1 Partner Section (for Doubles) */}
+                {isDoubles && (
+                  <div className="space-y-4 pt-4 border-t border-slate-800">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <h3 className="text-xs font-black uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
+                        <UserPlus className="w-4 h-4" /> +1 Partner (Doubles Teammate)
+                      </h3>
+                      <label className="inline-flex items-center gap-2 text-xs text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={includePartner}
+                          onChange={(e) => setIncludePartner(e.target.checked)}
+                          className="w-4 h-4 accent-[#a6e224]"
+                        />
+                        <span>Include +1 Partner</span>
+                      </label>
+                    </div>
 
-      {/* STEP 2: GCASH CHECKOUT */}
-      {step === 2 && (
-        <form onSubmit={handleSubmitCheckout} className="glass-panel border border-slate-800 rounded-3xl p-6 space-y-5 bg-slate-900/40">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-4">
-            <div>
-              <h2 className="text-lg font-bold text-white">Step 2: GCash Payment &amp; Verification</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {totalPlayers} {totalPlayers === 1 ? 'Player' : 'Players (Primary + Partner)'} &bull; Total Due:{' '}
-                <span className="text-brand-lime font-bold">
-                  {totalAmount > 0 ? `₱${totalAmount.toLocaleString()}` : 'FREE'}
-                </span>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setStep(1)}
-              className="text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
-            >
-              &larr; Edit Players
-            </button>
-          </div>
-
-          {totalAmount > 0 ? (
-            <>
-              <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row items-center gap-4">
-                {tournament.gcashQrCode && (
-                  <img src={tournament.gcashQrCode} alt="GCash QR" className="w-32 h-32 rounded-xl object-contain bg-white p-1" />
+                    {includePartner && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold text-slate-300">Partner Full Name *</label>
+                          <input
+                            type="text"
+                            required
+                            value={partnerName}
+                            onChange={(e) => setPartnerName(e.target.value)}
+                            placeholder="Maria Santos"
+                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold text-slate-300">Partner Mobile Number *</label>
+                          <input
+                            type="tel"
+                            required
+                            value={partnerPhone}
+                            onChange={(e) => setPartnerPhone(e.target.value)}
+                            placeholder="09189998888"
+                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold text-slate-300">Partner Valid Email Address *</label>
+                          <input
+                            type="email"
+                            required
+                            value={partnerEmail}
+                            onChange={(e) => setPartnerEmail(e.target.value)}
+                            placeholder="partner@example.com"
+                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
+                          />
+                        </div>
+                        {requiresDupr && (
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-amber-300">Partner DUPR ID *</label>
+                            <input
+                              type="text"
+                              required
+                              value={partnerDuprId}
+                              onChange={(e) => setPartnerDuprId(e.target.value)}
+                              placeholder="e.g. DUPR-654321"
+                              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
-                <div className="text-xs space-y-1">
-                  <div className="font-bold text-brand-lime uppercase tracking-wider">Send GCash Payment To</div>
-                  <div className="text-white font-bold text-sm">{tournament.gcashName || 'Venue GCash Account'}</div>
-                  <div className="text-slate-300 font-mono">{tournament.gcashNumber || 'Check venue instructions'}</div>
-                  <div className="text-slate-400">Amount: <strong className="text-white">₱{totalAmount.toLocaleString()}</strong></div>
+
+                <div className="pt-4 border-t border-slate-800 flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStep(0)}
+                    className="w-full sm:w-auto px-4 py-3 sm:py-2.5 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer text-center touch-manipulation"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isFull || alreadyRegistered}
+                    className="w-full sm:w-auto px-6 py-3.5 sm:py-3 rounded-xl bg-brand-lime text-dark-bg font-extrabold text-xs uppercase tracking-wider hover:bg-[#a6e224] transition-all cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-2 touch-manipulation"
+                  >
+                    <span>{alreadyRegistered ? 'Already Registered' : isFull ? 'Tournament Full' : 'Proceed to Payment'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
-              </div>
+              </form>
+            )}
 
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-300">GCash Reference Number (13 digits) *</label>
-                <input
-                  type="text"
-                  required
-                  value={gcashReferenceNumber}
-                  onChange={(e) => setGcashReferenceNumber(formatGcashReference(e.target.value))}
-                  placeholder="9043 231 523444"
-                  className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white font-mono focus:outline-none focus:border-brand-lime"
-                />
-              </div>
+            {/* STEP 2: GCASH PAYMENT ACCOUNT DETAILS */}
+            {step === 2 && (
+              <div className="glass-panel border border-slate-800 rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-5 bg-slate-900/40">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-white">Step 2: GCash Payment Details</h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Transfer <strong className="text-brand-lime">₱{totalAmount.toLocaleString()}</strong> to the official GCash account below.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    &larr; Edit Players
+                  </button>
+                </div>
 
-              <div className="space-y-2">
-                <label className="text-xs font-bold text-slate-300">Upload GCash Receipt Screenshot *</label>
-                <div className="flex items-center gap-4">
-                  <label className="px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-brand-lime text-xs font-bold text-slate-200 inline-flex items-center gap-2 cursor-pointer">
-                    <Upload className="w-4 h-4 text-brand-lime" />
-                    <span>{receiptImageUrl ? 'Replace Receipt' : 'Upload Receipt'}</span>
-                    <input type="file" accept="image/*" onChange={handleReceiptUpload} className="hidden" />
-                  </label>
-                  {receiptImageUrl && (
-                    <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-700">
-                      <img src={receiptImageUrl} alt="Receipt preview" className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setReceiptImageUrl(null)}
-                        className="absolute top-1 right-1 p-0.5 rounded-full bg-black/80 text-white cursor-pointer"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
+                <div className="p-5 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row items-center gap-5">
+                  {tournament.gcashQrCode ? (
+                    <div
+                      onClick={() => setLightboxImage(tournament.gcashQrCode!)}
+                      className="w-36 h-36 bg-white p-2 rounded-2xl shrink-0 cursor-pointer hover:ring-2 hover:ring-brand-lime transition-all"
+                      title="Click to enlarge QR Code"
+                    >
+                      <img src={tournament.gcashQrCode} alt="GCash QR" className="w-full h-full object-contain" />
+                    </div>
+                  ) : (
+                    <div className="w-36 h-36 rounded-2xl bg-slate-900 border border-slate-800 flex flex-col items-center justify-center text-slate-500 shrink-0">
+                      <QrCode className="w-8 h-8 mb-1" />
+                      <span className="text-[10px]">No QR Uploaded</span>
                     </div>
                   )}
+
+                  <div className="flex-1 space-y-2 text-xs text-center sm:text-left">
+                    <div className="font-bold text-brand-lime uppercase tracking-wider">Official GCash Account</div>
+                    <div className="text-white font-black text-base">{tournament.gcashName || 'Venue GCash Account'}</div>
+                    <div className="flex items-center justify-center sm:justify-start gap-2">
+                      <span className="text-slate-200 font-mono text-sm font-bold">
+                        {tournament.gcashNumber || 'Check venue instructions'}
+                      </span>
+                      {tournament.gcashNumber && (
+                        <button
+                          type="button"
+                          onClick={handleCopyGcashNumber}
+                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-brand-lime inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedGcashNum ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          <span>{copiedGcashNum ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-slate-400 pt-1">
+                      Amount to Send: <strong className="text-brand-lime text-sm">₱{totalAmount.toLocaleString()}</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-slate-800 flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStep(1)}
+                    className="w-full sm:w-auto px-4 py-3 sm:py-2.5 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer text-center touch-manipulation"
+                  >
+                    &larr; Back
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStep(3)}
+                    className="w-full sm:w-auto px-6 py-3.5 sm:py-3 rounded-xl bg-brand-lime text-dark-bg font-extrabold text-xs uppercase tracking-wider hover:bg-[#a6e224] transition-all cursor-pointer inline-flex items-center justify-center gap-2 touch-manipulation"
+                  >
+                    <span>I&apos;ve Paid, Enter Reference &amp; Receipt</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-            </>
-          ) : (
-            <p className="text-xs text-slate-300">This tournament is free to enter. Click Confirm Registration to finish.</p>
-          )}
+            )}
 
-          <div className="pt-4 border-t border-slate-800 flex justify-end gap-3">
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="px-6 py-3 rounded-xl bg-brand-lime text-dark-bg font-extrabold text-xs uppercase tracking-wider hover:bg-[#a6e224] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-              <span>Confirm Registration</span>
-            </button>
+            {/* STEP 3: GCASH REFERENCE NUMBER & RECEIPT UPLOAD */}
+            {step === 3 && (
+              <form onSubmit={handleSubmitCheckout} className="glass-panel border border-slate-800 rounded-2xl sm:rounded-3xl p-4 sm:p-6 space-y-5 bg-slate-900/40">
+                <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+                  <div>
+                    <h2 className="text-lg font-bold text-white">Step 3: Reference Code &amp; Receipt</h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {totalAmount > 0
+                        ? 'Enter your 13-digit GCash reference number and upload your receipt screenshot.'
+                        : 'Confirm your free tournament registration.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep(totalAmount > 0 ? 2 : 1)}
+                    className="text-xs font-bold text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    &larr; Back
+                  </button>
+                </div>
+
+                {totalAmount > 0 ? (
+                  <>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-300">GCash Reference Number (13 digits) *</label>
+                      <input
+                        type="text"
+                        required
+                        value={gcashReferenceNumber}
+                        onChange={(e) => setGcashReferenceNumber(formatGcashReference(e.target.value))}
+                        placeholder="9043 231 523444"
+                        className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white font-mono focus:outline-none focus:border-brand-lime"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-slate-300">Upload GCash Receipt Screenshot *</label>
+                      <div className="flex items-center gap-4">
+                        <label className="px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-brand-lime text-xs font-bold text-slate-200 inline-flex items-center gap-2 cursor-pointer">
+                          <Upload className="w-4 h-4 text-brand-lime" />
+                          <span>{receiptImageUrl ? 'Replace Receipt' : 'Upload Receipt'}</span>
+                          <input type="file" accept="image/*" onChange={handleReceiptUpload} className="hidden" />
+                        </label>
+                        {receiptImageUrl && (
+                          <div className="relative w-20 h-20 rounded-xl overflow-hidden border border-slate-700">
+                            <img src={receiptImageUrl} alt="Receipt preview" className="w-full h-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() => setReceiptImageUrl(null)}
+                              className="absolute top-1 right-1 p-0.5 rounded-full bg-black/80 text-white cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-slate-300">This tournament is free to enter. Click Confirm Registration to finish.</p>
+                )}
+
+                <div className="pt-4 border-t border-slate-800 flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStep(totalAmount > 0 ? 2 : 1)}
+                    className="w-full sm:w-auto px-4 py-3 sm:py-2.5 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer text-center touch-manipulation"
+                  >
+                    &larr; Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full sm:w-auto px-6 py-3.5 sm:py-3 rounded-xl bg-brand-lime text-dark-bg font-extrabold text-xs uppercase tracking-wider hover:bg-[#a6e224] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 touch-manipulation"
+                  >
+                    {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                    <span>Confirm Registration</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
-        </form>
+
+          {/* RIGHT COLUMN (5 cols): Tournament Order Summary Card (desktop) */}
+          <div className="hidden lg:block lg:col-span-5">
+            <div className="glass-panel border border-slate-800 rounded-3xl p-6 bg-slate-900/50 space-y-4 lg:sticky lg:top-24">
+              <div className="text-xs font-black uppercase tracking-wider text-brand-lime">
+                Registration Summary
+              </div>
+
+              {tournament.posterImageUrl && (
+                <img
+                  src={tournament.posterImageUrl}
+                  alt={tournament.name}
+                  className="w-full aspect-video object-cover rounded-2xl border border-slate-800"
+                />
+              )}
+
+              <div>
+                <h3 className="text-base font-bold text-white">{tournament.name}</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {tournament.tournamentType} &bull; {isDoubles ? 'Doubles (+1 Partner)' : 'Singles'}
+                </p>
+              </div>
+
+              <div className="space-y-2 text-xs text-slate-300 pt-2 border-t border-slate-800">
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Date</span>
+                  <span className="font-bold text-white">{tournament.eventDate}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Schedule</span>
+                  <span className="font-bold text-white">
+                    {formatTime12h(tournament.startTime)} - {formatTime12h(tournament.endTime)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Entry Fee</span>
+                  <span className="font-bold text-white">
+                    {tournament.entryPrice > 0 ? `₱${tournament.entryPrice.toLocaleString()} × ${totalPlayers}` : 'FREE'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-800 flex items-center justify-between">
+                <span className="text-xs font-black uppercase tracking-wider text-slate-300">Total Due</span>
+                <span className="text-2xl font-black text-brand-lime">
+                  {totalAmount > 0 ? `₱${totalAmount.toLocaleString()}` : 'FREE'}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
 
-      {/* STEP 3: CONFIRMATION & EMAIL VERIFICATION NOTICES */}
-      {step === 3 && (
+      {/* STEP 4: CONFIRMATION & EMAIL VERIFICATION NOTICES */}
+      {step === 4 && (
         <div className="glass-panel border border-emerald-500/30 rounded-3xl p-8 text-center space-y-4 bg-slate-900/50">
           <div className="w-14 h-14 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto">
             <MailCheck className="w-7 h-7" />
@@ -978,7 +1151,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         </div>
       )}
 
-      {/* Poster / Guideline Lightbox */}
+      {/* Poster / Guideline / QR Lightbox */}
       {lightboxImage && (
         <div
           onClick={() => setLightboxImage(null)}

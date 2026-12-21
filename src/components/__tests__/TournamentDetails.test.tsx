@@ -64,7 +64,7 @@ describe('TournamentDetails Registration, Partner & Email Verification', () => {
     fireEvent.click(screen.getByRole('button', { name: /Register Team \(\+1 Partner\)/i }));
 
     // Total Entry should be 500 * 2 = 1,000 for Doubles (+1 Partner)
-    expect(screen.getByText('₱1,000')).toBeTruthy();
+    expect(screen.getAllByText('₱1,000').length).toBeGreaterThan(0);
 
     // Fill Partner fields WITHOUT Partner DUPR ID -> form should block proceeding
     fireEvent.change(screen.getByPlaceholderText('Maria Santos'), { target: { value: 'New Partner' } });
@@ -81,7 +81,13 @@ describe('TournamentDetails Registration, Partner & Email Verification', () => {
     fireEvent.submit(form1);
 
     await waitFor(() => {
-      expect(screen.getByText(/Step 2: GCash Payment/i)).toBeTruthy();
+      expect(screen.getByText(/Step 2: GCash Payment Details/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /I've Paid, Enter Reference & Receipt/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Step 3: Reference Code & Receipt/i)).toBeTruthy();
     });
 
     // Enter 13-digit GCash Ref & upload fake receipt
@@ -185,7 +191,7 @@ describe('TournamentDetails Registration, Partner & Email Verification', () => {
       />
     );
 
-    expect(screen.getByText(/Step 1: Player Registration/i)).toBeTruthy();
+    expect(screen.getByText(/Step 1: Contact Details & Partner/i)).toBeTruthy();
     expect((screen.getByDisplayValue('New Player') as HTMLInputElement).value).toBe('New Player');
     expect(localStorage.getItem('picklepoint_pending_tournament_autostep')).toBeNull();
   });
