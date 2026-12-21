@@ -31,6 +31,8 @@ import {
   MoreHorizontal,
   Tag,
   AlertCircle,
+  MailCheck,
+  MailWarning,
 } from 'lucide-react';
 import { type Booking, type GcashAccount, type UserAccount, type UserPermissions, type Court, type BookingUpdatePayload, SLOTS, getSlotPrice } from '../adminTypes';
 import { type OpenPlayEvent } from '../../OpenPlayDetails';
@@ -44,8 +46,8 @@ interface AdminCheckoutsTabProps {
   openPlayEvents?: OpenPlayEvent[];
   checkouts?: Booking[];
   filteredCheckouts: Booking[];
-  checkoutCategoryFilter: 'all' | 'court' | 'openplay';
-  setCheckoutCategoryFilter: (cat: 'all' | 'court' | 'openplay') => void;
+  checkoutCategoryFilter: 'all' | 'court' | 'openplay' | 'tournament';
+  setCheckoutCategoryFilter: (cat: 'all' | 'court' | 'openplay' | 'tournament') => void;
   checkoutStatusFilter: 'all' | 'pending' | 'paid' | 'cancelled';
   setCheckoutStatusFilter: (st: 'all' | 'pending' | 'paid' | 'cancelled') => void;
   actionLoading: string | null;
@@ -638,7 +640,11 @@ Thank you!`;
             <div className="flex items-center gap-1.5 flex-wrap">
               {checkoutCategoryFilter !== 'all' && (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-blue-500/10 border border-blue-500/30 text-blue-300">
-                  {checkoutCategoryFilter === 'court' ? 'Court Only' : 'Open Play'}
+                  {checkoutCategoryFilter === 'court'
+                    ? 'Court Only'
+                    : checkoutCategoryFilter === 'tournament'
+                    ? 'Tournament Only'
+                    : 'Open Play'}
                   <button onClick={() => setCheckoutCategoryFilter('all')} className="hover:text-white ml-0.5 cursor-pointer">
                     <X className="w-3 h-3" />
                   </button>
@@ -782,6 +788,10 @@ Thank you!`;
                             {booking.type === 'openplay' || booking.type === 'open_play' || booking.openPlayEventId || (booking as any).isOpenPlay ? (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-brand-lime/10 border border-brand-lime/30 text-brand-lime shrink-0">
                                 <Trophy className="w-2.5 h-2.5 text-brand-lime" /> Open Play
+                              </span>
+                            ) : booking.type === 'tournament' || !!(booking as any).tournamentId ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-500/10 border border-amber-500/30 text-amber-300 shrink-0">
+                                <Trophy className="w-2.5 h-2.5 text-amber-400" /> Tournament
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-blue-500/10 border border-blue-500/30 text-blue-300 shrink-0">
@@ -973,7 +983,7 @@ Thank you!`;
                             )}
 
                             {/* Pencil icon (Edit Details) */}
-                            {!isSuperAdmin && (isManual || (booking.type !== 'open_play' && booking.type !== 'openplay')) && onUpdateManualBooking && (
+                            {!isSuperAdmin && (isManual || (booking.type !== 'open_play' && booking.type !== 'openplay' && booking.type !== 'tournament')) && onUpdateManualBooking && (
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditManualModal(booking)}
@@ -1177,11 +1187,45 @@ Thank you!`;
                                 <div className="text-[10px] font-bold text-slate-400">
                                   Total Attendees ({1 + booking.guests.length} Players):
                                 </div>
-                                <div className="space-y-0.5 max-h-32 overflow-y-auto pr-1">
-                                  <div className="text-slate-200 font-semibold">1. {bName} (Primary)</div>
+                                <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                                  <div className="flex items-center justify-between gap-2 flex-wrap text-slate-200 font-semibold">
+                                    <span>1. {bName} (Primary)</span>
+                                    {booking.type === 'tournament' && (booking as any).primaryEmailVerified !== undefined && (
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                          (booking as any).primaryEmailVerified
+                                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                            : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                        }`}
+                                      >
+                                        {(booking as any).primaryEmailVerified ? (
+                                          <><MailCheck className="w-2.5 h-2.5" /> Email Verified</>
+                                        ) : (
+                                          <><MailWarning className="w-2.5 h-2.5" /> Pending Email</>
+                                        )}
+                                      </span>
+                                    )}
+                                  </div>
                                   {booking.guests.map((g, idx) => (
-                                    <div key={idx} className="text-slate-400">
-                                      {idx + 2}. {g.name || g.email} (Guest)
+                                    <div key={idx} className="flex items-center justify-between gap-2 flex-wrap text-slate-400">
+                                      <span>
+                                        {idx + 2}. {g.name || g.email} {booking.type === 'tournament' ? '' : '(Guest)'}
+                                      </span>
+                                      {booking.type === 'tournament' && (g as any).emailVerified !== undefined && (
+                                        <span
+                                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                            (g as any).emailVerified
+                                              ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                              : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                          }`}
+                                        >
+                                          {(g as any).emailVerified ? (
+                                            <><MailCheck className="w-2.5 h-2.5" /> Email Verified</>
+                                          ) : (
+                                            <><MailWarning className="w-2.5 h-2.5" /> Pending Email</>
+                                          )}
+                                        </span>
+                                      )}
                                     </div>
                                   ))}
                                 </div>
@@ -1373,6 +1417,11 @@ Thank you!`;
                                   <Trophy className="w-3 h-3 text-brand-lime shrink-0" />
                                   <span>OP</span>
                                 </span>
+                              ) : booking.type === 'tournament' || !!(booking as any).tournamentId ? (
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/10 border border-amber-500/30 text-amber-300 shadow-sm">
+                                  <Trophy className="w-3 h-3 text-amber-400 shrink-0" />
+                                  <span>Tournament</span>
+                                </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-500/10 border border-blue-500/30 text-blue-300 shadow-sm">
                                   <Building2 className="w-3 h-3 text-blue-400 shrink-0" />
@@ -1507,7 +1556,7 @@ Thank you!`;
                                 <Loader2 className="w-4 h-4 text-brand-lime animate-spin" />
                               ) : (
                                 <>
-                                  {!isSuperAdmin && (isManual || (booking.type !== 'open_play' && booking.type !== 'openplay')) && onUpdateManualBooking && (
+                                  {!isSuperAdmin && (isManual || (booking.type !== 'open_play' && booking.type !== 'openplay' && booking.type !== 'tournament')) && onUpdateManualBooking && (
                                     <button
                                       type="button"
                                       onClick={() => handleOpenEditManualModal(booking)}
@@ -1831,14 +1880,50 @@ Thank you!`;
                                         <Users className="w-4 h-4" /> Registered Roster ({1 + booking.guests.length} Players):
                                       </div>
                                       <div className="space-y-1">
-                                        <div className="flex items-center justify-between text-xs py-0.5 text-slate-200">
+                                        <div className="flex items-center justify-between gap-2 flex-wrap text-xs py-0.5 text-slate-200">
                                           <span className="font-semibold">1. {bName}</span>
-                                          <span className="text-[10px] font-semibold text-brand-lime uppercase">Primary</span>
+                                          <div className="flex items-center gap-1.5">
+                                            {booking.type === 'tournament' && (booking as any).primaryEmailVerified !== undefined && (
+                                              <span
+                                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                                  (booking as any).primaryEmailVerified
+                                                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                                    : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                                }`}
+                                              >
+                                                {(booking as any).primaryEmailVerified ? (
+                                                  <><MailCheck className="w-2.5 h-2.5" /> Email Verified</>
+                                                ) : (
+                                                  <><MailWarning className="w-2.5 h-2.5" /> Pending Email</>
+                                                )}
+                                              </span>
+                                            )}
+                                            <span className="text-[10px] font-semibold text-brand-lime uppercase">Primary</span>
+                                          </div>
                                         </div>
                                         {booking.guests.map((g, idx) => (
-                                          <div key={idx} className="flex items-center justify-between text-xs py-0.5 text-slate-400">
+                                          <div key={idx} className="flex items-center justify-between gap-2 flex-wrap text-xs py-0.5 text-slate-400">
                                             <span className="font-semibold">{idx + 2}. {g.name || g.email}</span>
-                                            <span className="text-[10px] font-semibold text-purple-300 uppercase">Guest</span>
+                                            <div className="flex items-center gap-1.5">
+                                              {booking.type === 'tournament' && (g as any).emailVerified !== undefined && (
+                                                <span
+                                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                                                    (g as any).emailVerified
+                                                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                                      : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                                  }`}
+                                                >
+                                                  {(g as any).emailVerified ? (
+                                                    <><MailCheck className="w-2.5 h-2.5" /> Email Verified</>
+                                                  ) : (
+                                                    <><MailWarning className="w-2.5 h-2.5" /> Pending Email</>
+                                                  )}
+                                                </span>
+                                              )}
+                                              <span className="text-[10px] font-semibold text-purple-300 uppercase">
+                                                {booking.type === 'tournament' ? 'Partner' : 'Guest'}
+                                              </span>
+                                            </div>
                                           </div>
                                         ))}
                                       </div>
@@ -2036,11 +2121,12 @@ Thank you!`;
                 <label className="text-xs font-bold uppercase tracking-wider text-slate-400 block">
                   Booking Category
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
                     { id: 'all', label: 'All Categories' },
                     { id: 'court', label: 'Court Bookings' },
                     { id: 'openplay', label: 'Open Play' },
+                    { id: 'tournament', label: 'Tournaments' },
                   ].map((cat) => (
                     <button
                       key={cat.id}

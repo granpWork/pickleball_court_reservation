@@ -38,10 +38,8 @@ interface AdminTournamentsTabProps {
   onDeleteTournament: (tournament: TournamentEvent) => void;
   onToggleStatus: (tournament: TournamentEvent) => void;
   onCopyShareLink: (tournamentId: string) => void;
-  onApproveRegistration: (registration: TournamentRegistration) => void;
-  onRejectRegistration: (registration: TournamentRegistration) => void;
   onViewReceipt: (imageUrl: string) => void;
-  actionLoading: string | null;
+  onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
   formatTime12h: (timeStr: string) => string;
   userPermissions: UserPermissions;
@@ -68,10 +66,8 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
   onDeleteTournament,
   onToggleStatus,
   onCopyShareLink,
-  onApproveRegistration,
-  onRejectRegistration,
   onViewReceipt,
-  actionLoading,
+  onNavigateToCheckouts,
   formatEventDateLong,
   formatTime12h,
   userPermissions,
@@ -125,7 +121,6 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
         tournament={selectedTournament}
         registrations={getTournamentRegs(selectedTournament.id)}
         canModify={canModify}
-        actionLoading={actionLoading}
         onBack={() => onSelectTournament(null)}
         onEdit={onOpenEditPage}
         onDuplicate={onDuplicateTournament}
@@ -133,9 +128,8 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
         onDelete={onDeleteTournament}
         onToggleStatus={onToggleStatus}
         onCopyShareLink={onCopyShareLink}
-        onApproveRegistration={onApproveRegistration}
-        onRejectRegistration={onRejectRegistration}
         onViewReceipt={onViewReceipt}
+        onNavigateToCheckouts={onNavigateToCheckouts}
         formatEventDateLong={formatEventDateLong}
         formatTime12h={formatTime12h}
       />

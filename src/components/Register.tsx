@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, User, Mail, Lock, Eye, EyeOff, AlertCircle, Shield, ShieldCheck, Loader2 } from 'lucide-react';
+import { ArrowLeft, User, Mail, Lock, Eye, EyeOff, AlertCircle, Shield, ShieldCheck, Loader2, ExternalLink, Trophy } from 'lucide-react';
 import {
   auth,
   db,
@@ -9,7 +9,7 @@ import {
   browserLocalPersistence,
 } from '../firebase';
 import { createUserWithEmailAndPassword, updateProfile, signInWithPopup, signOut, signInWithRedirect } from 'firebase/auth';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { sendRegistrationConfirmationEmail } from '../services/emailService';
 
 interface RegisterProps {
@@ -41,11 +41,14 @@ export default function Register({ setView, onLoginSuccess, invitationNotice }: 
   const searchParams = new URLSearchParams(window.location.search);
   const inviteTokenParam = searchParams.get('inviteToken') || '';
   const urlEmail = invitationNotice?.email || searchParams.get('email') || '';
+  const urlName = searchParams.get('name') || '';
+  const isFromTournamentEmail = searchParams.get('source') === 'tournament';
   const invitedCompany = invitationNotice?.company || searchParams.get('company') || '';
   const urlCompanyId = searchParams.get('companyId') || '';
 
-  const [name, setName] = useState('');
+  const [name, setName] = useState(urlName);
   const [email, setEmail] = useState(urlEmail);
+  const [duprId, setDuprId] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -219,6 +222,11 @@ export default function Register({ setView, onLoginSuccess, invitationNotice }: 
       return;
     }
 
+    if (isFromTournamentEmail && !duprId.trim()) {
+      setError('DUPR ID is required when registering from a tournament invitation link.');
+      return;
+    }
+
     setLoading(true);
 
     const urlRole = (new URLSearchParams(window.location.search).get('role') as any) || null;
@@ -258,7 +266,7 @@ export default function Register({ setView, onLoginSuccess, invitationNotice }: 
               inviteToken: finalInviteToken,
               permissions: verifiedInviteData?.permissions || undefined,
               status: 'active',
-              duprId: '',
+              duprId: duprId.trim(),
               duprRating: '',
               needsOnboarding: isClientAdminInvite,
               subscriptionPlan: verifiedInviteData?.subscriptionPlan || (verifiedInviteData?.isTrialClient ? 'trial' : undefined),
@@ -269,12 +277,76 @@ export default function Register({ setView, onLoginSuccess, invitationNotice }: 
               createdAt: new Date().toISOString()
             });
 
-            // Ensure company doc has clientAdminEmail linked
+              // Ensure company doc has clientAdminEmail linked
             if (finalCompanyId && isClientAdminInvite) {
               await setDoc(doc(db, 'companies', finalCompanyId), {
                 clientAdminEmail: (fbUser.email || email).toLowerCase().trim(),
                 name: finalCompanyName || undefined,
               }, { merge: true });
+            }
+
+            if (duprId.trim()) {
+              try {
+                localStorage.setItem('picklepoint_user_duprId', duprId.trim());
+              } catch {}
+            }
+
+            if (isFromTournamentEmail && fbUser.email) {
+              const normEmail = fbUser.email.toLowerCase().trim();
+              const cleanDupr = duprId.trim();
+              try {
+                const tSnap = await getDocs(collection(db, 'tournament_registrations'));
+                const updates: Promise<any>[] = [];
+                tSnap.forEach((d) => {
+                  const data = d.data() as any;
+                  let changed = false;
+                  const nextData: any = { ...data };
+                  if (data.primaryPlayer?.email?.toLowerCase() === normEmail) {
+                    nextData.primaryPlayer = {
+                      ...data.primaryPlayer,
+                      duprId: cleanDupr,
+                      isRegisteredUser: true,
+                      emailVerified: true,
+                    };
+                    changed = true;
+                  }
+                  if (data.partnerPlayer?.email?.toLowerCase() === normEmail) {
+                    nextData.partnerPlayer = {
+                      ...data.partnerPlayer,
+                      duprId: cleanDupr,
+                      isRegisteredUser: true,
+                      emailVerified: true,
+                    };
+                    changed = true;
+                  }
+                  if (changed) {
+                    updates.push(setDoc(d.ref, nextData, { merge: true }));
+                  }
+                });
+                if (updates.length > 0) await Promise.all(updates);
+              } catch (syncErr) {
+                console.warn('Could not sync DUPR ID to tournament_registrations:', syncErr);
+              }
+
+              try {
+                const rawT = localStorage.getItem('picklepoint_tournament_registrations');
+                if (rawT) {
+                  const listT = JSON.parse(rawT);
+                  if (Array.isArray(listT)) {
+                    const updatedT = listT.map((r: any) => {
+                      const nextR = { ...r };
+                      if (r.primaryPlayer?.email?.toLowerCase() === normEmail) {
+                        nextR.primaryPlayer = { ...r.primaryPlayer, duprId: cleanDupr, isRegisteredUser: true, emailVerified: true };
+                      }
+                      if (r.partnerPlayer?.email?.toLowerCase() === normEmail) {
+                        nextR.partnerPlayer = { ...r.partnerPlayer, duprId: cleanDupr, isRegisteredUser: true, emailVerified: true };
+                      }
+                      return nextR;
+                    });
+                    localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(updatedT));
+                  }
+                }
+              } catch {}
             }
           } catch (e) {
             console.error('Error saving user to Firestore:', e);
@@ -896,6 +968,35 @@ export default function Register({ setView, onLoginSuccess, invitationNotice }: 
               />
             </div>
           </div>
+
+          {/* DUPR ID field (Required when coming from Tournament registration email) */}
+          {isFromTournamentEmail && (
+            <div className="space-y-1.5 text-left">
+              <label className="text-sm font-medium text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                <Trophy className="w-4 h-4" /> DUPR ID *
+              </label>
+              <input
+                type="text"
+                required
+                value={duprId}
+                onChange={(e) => setDuprId(e.target.value)}
+                placeholder="e.g. G7MKLM"
+                className="w-full bg-slate-900 border border-amber-500/40 text-white text-base font-normal rounded-xl px-4 py-3 focus:outline-none focus:border-amber-400 transition-all"
+              />
+              <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                <span className="text-slate-400">Required for tournament entry</span>
+                <a
+                  href="https://dashboard.dupr.com/signup"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-brand-lime hover:underline font-semibold"
+                >
+                  <span>Don&apos;t have a DUPR account? Sign up</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+          )}
 
           {/* Register Button */}
           <button

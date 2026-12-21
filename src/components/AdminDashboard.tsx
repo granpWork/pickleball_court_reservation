@@ -789,7 +789,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
   // Search and Filter States
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'cancelled'>('all');
-  const [checkoutCategoryFilter, setCheckoutCategoryFilter] = useState<'all' | 'court' | 'openplay'>('all');
+  const [checkoutCategoryFilter, setCheckoutCategoryFilter] = useState<'all' | 'court' | 'openplay' | 'tournament'>('all');
   const [checkoutStatusFilter, setCheckoutStatusFilter] = useState<'all' | 'pending' | 'paid' | 'cancelled'>('pending');
   const [userRoleFilter] = useState<'all' | 'player' | 'client_admin' | 'super_admin'>('all');
   const [userStatusFilter] = useState<'all' | 'active' | 'pending' | 'inactive' | 'deleted'>('all');
@@ -3079,6 +3079,21 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
           await Promise.all(regUpdatePromises);
         }
       } catch (e) {}
+
+      // 1e. Also update matching 'tournament_registrations' documents if any exist
+      if (updatedFields.status === 'approved' || updatedFields.status === 'cancelled') {
+        const tPaymentStatus = updatedFields.status === 'approved' ? 'paid' : 'rejected';
+        const tStatus = updatedFields.status === 'approved' ? 'confirmed' : 'cancelled';
+        for (const cid of candidateIds) {
+          try {
+            const tRef = doc(db, 'tournament_registrations', cid);
+            const tSnap = await getDoc(tRef);
+            if (tSnap.exists()) {
+              await setDoc(tRef, { paymentStatus: tPaymentStatus, status: tStatus }, { merge: true });
+            }
+          } catch (e) {}
+        }
+      }
     }
 
     // 2. Sync LocalStorage & SessionStorage
@@ -3104,6 +3119,29 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
         }
       } catch (e) {}
     });
+
+    if (updatedFields.status === 'approved' || updatedFields.status === 'cancelled') {
+      const tPaymentStatus = updatedFields.status === 'approved' ? 'paid' : 'rejected';
+      const tStatus = updatedFields.status === 'approved' ? 'confirmed' : 'cancelled';
+      try {
+        const rawT = localStorage.getItem('picklepoint_tournament_registrations');
+        if (rawT) {
+          const listT = JSON.parse(rawT);
+          if (Array.isArray(listT)) {
+            const updatedT = listT.map((r: any) =>
+              matchFn(r, r.id) ? { ...r, paymentStatus: tPaymentStatus, status: tStatus } : r
+            );
+            localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(updatedT));
+          }
+        }
+      } catch (e) {}
+
+      setTournamentRegistrations((prev) =>
+        prev.map((r) =>
+          matchFn(r, r.id) ? { ...r, paymentStatus: tPaymentStatus, status: tStatus } : r
+        )
+      );
+    }
 
     // 3. Update React state immediately
     setBookings((prev) => prev.map((b) => (matchFn(b) ? { ...b, ...updatedFields } : b)));
@@ -5368,6 +5406,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       const recipientName = targetBooking?.userName || targetBooking?.user?.name || 'Valued Player';
 
       if (targetBooking && recipientEmail) {
+        const tournamentId = (targetBooking as any).tournamentId;
         sendBookingStatusUpdateEmail(
           {
             bookingId: targetBooking.id || targetBooking.bookingId || bookingId,
@@ -5379,9 +5418,31 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
             userName: recipientName,
             paymentMethod: targetBooking.paymentMethod || 'GCash',
             bookingReference: targetBooking.bookingReference || targetBooking.id || bookingId,
+            ...(tournamentId ? { tournamentId } : {}),
           },
           newStatus
         ).catch((err) => console.warn('Automated status email failed:', err));
+
+        if (targetBooking.type === 'tournament' && Array.isArray(targetBooking.guests)) {
+          targetBooking.guests.forEach((guest) => {
+            if (!guest?.email || guest.email.toLowerCase() === recipientEmail.toLowerCase()) return;
+            sendBookingStatusUpdateEmail(
+              {
+                bookingId: targetBooking.id || targetBooking.bookingId || bookingId,
+                courtName: targetBooking.courtName || 'Court',
+                date: targetBooking.date || '',
+                slots: targetBooking.slots || [],
+                totalCost: targetBooking.totalCost || 0,
+                userEmail: guest.email,
+                userName: guest.name || 'Tournament Partner',
+                paymentMethod: targetBooking.paymentMethod || 'GCash',
+                bookingReference: targetBooking.bookingReference || targetBooking.id || bookingId,
+                ...(tournamentId ? { tournamentId } : {}),
+              },
+              newStatus
+            ).catch((err) => console.warn('Partner status email failed:', err));
+          });
+        }
       }
 
       if (targetBooking) {
@@ -7972,30 +8033,6 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     }
   };
 
-  const handleUpdateTournamentRegistrationStatus = async (
-    registration: TournamentRegistration,
-    paymentStatus: 'paid' | 'rejected',
-    status: 'confirmed' | 'cancelled'
-  ) => {
-    setActionLoading(registration.id);
-    const updated: TournamentRegistration = { ...registration, paymentStatus, status };
-    try {
-      if (isFirebaseConfigured && db) {
-        await setDoc(doc(db, 'tournament_registrations', registration.id), { paymentStatus, status }, { merge: true });
-      }
-      setTournamentRegistrations((prev) => {
-        const next = prev.map((r) => (r.id === registration.id ? updated : r));
-        try { localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(next)); } catch (e) {}
-        return next;
-      });
-    } catch (err) {
-      console.error('Failed to update tournament registration status:', err);
-      showModalAlert('Update Failed', 'Failed to update registration status: ' + (err as Error).message, 'error');
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
   const handleCopyTournamentShareLink = (tournamentId: string) => {
     const shareUrl = `${window.location.origin}/?tournamentId=${encodeURIComponent(tournamentId)}`;
     try { navigator.clipboard?.writeText(shareUrl); } catch (e) {}
@@ -8095,12 +8132,79 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       existingIds.add(r.id);
     });
 
+    effectiveAdminTournamentRegistrations.forEach((r) => {
+      if (!r || !r.id || existingIds.has(r.id)) return;
+      const matchedTournament = effectiveAdminTournaments.find((t) => t.id === r.tournamentId);
+      const resolvedPayStatus =
+        r.paymentStatus === 'paid'
+          ? 'paid'
+          : r.paymentStatus === 'rejected'
+          ? 'failed'
+          : 'pending_verification';
+      const resolvedBookStatus: Booking['status'] =
+        r.status === 'confirmed' ? 'approved' : r.status === 'cancelled' ? 'cancelled' : 'pending';
+
+      const partnerGuests = r.partnerPlayer
+        ? [
+            {
+              name: `${r.partnerPlayer.name} (Partner)`,
+              email: r.partnerPlayer.email,
+              phone: r.partnerPlayer.phone,
+              duprId: r.partnerPlayer.duprId,
+              emailVerified: r.partnerPlayer.emailVerified,
+            },
+          ]
+        : [];
+
+      synthesizedFromRegs.push({
+        id: r.id,
+        bookingId: r.id,
+        bookingReference: r.id,
+        type: 'tournament',
+        tournamentId: r.tournamentId,
+        tournamentName: r.tournamentName || matchedTournament?.name || 'Tournament',
+        primaryEmailVerified: r.primaryPlayer?.emailVerified,
+        courtId: r.tournamentId,
+        courtName: r.tournamentName || matchedTournament?.name || 'Tournament',
+        companyId: r.companyId || matchedTournament?.companyId || targetScopedCompany?.id || '',
+        ownerCompanyName:
+          r.companyName || matchedTournament?.companyName || targetScopedCompany?.name || '',
+        date: matchedTournament?.eventDate || '',
+        slots: matchedTournament
+          ? [`${matchedTournament.startTime} - ${matchedTournament.endTime}`]
+          : [],
+        totalCost: r.totalAmount ?? 0,
+        status: resolvedBookStatus,
+        paymentMethod: r.paymentMethod || 'gcash',
+        paymentStatus: resolvedPayStatus as any,
+        gcashReferenceNumber: r.gcashReferenceNumber || '',
+        receiptImageUrl: r.receiptImageUrl || '',
+        userName: r.primaryPlayer?.name || 'Player',
+        userEmail: r.primaryPlayer?.email || '',
+        userPhone: r.primaryPlayer?.phone || '',
+        duprId: r.primaryPlayer?.duprId || '',
+        playerCount: r.totalPlayers || (r.partnerPlayer ? 2 : 1),
+        guestCount: partnerGuests.length,
+        guests: partnerGuests as any,
+        user: {
+          name: r.primaryPlayer?.name || 'Player',
+          email: r.primaryPlayer?.email || '',
+          phone: r.primaryPlayer?.phone || '',
+          uid: r.userId || '',
+        },
+        createdAt: r.createdAt || new Date().toISOString(),
+      } as Booking);
+      existingIds.add(r.id);
+    });
+
     return [...filteredBookings, ...synthesizedFromRegs].sort(
       (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
     );
   }, [
     bookings,
     effectiveAdminOpenPlayRegistrations,
+    effectiveAdminTournamentRegistrations,
+    effectiveAdminTournaments,
     openPlayEvents,
     isSuperAdmin,
     targetScopedCompany,
@@ -8144,12 +8248,15 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       (b.openPlayTitle && b.openPlayTitle.toLowerCase().includes(searchQuery.toLowerCase()));
 
     const isOpenPlay = b.type === 'openplay' || b.type === 'open_play' || !!b.openPlayEventId || !!(b as any).isOpenPlay;
+    const isTournament = b.type === 'tournament' || !!(b as any).tournamentId;
     const matchesCategory =
       checkoutCategoryFilter === 'all'
         ? true
         : checkoutCategoryFilter === 'openplay'
         ? isOpenPlay
-        : !isOpenPlay;
+        : checkoutCategoryFilter === 'tournament'
+        ? isTournament
+        : !isOpenPlay && !isTournament;
 
     const isPending = b.paymentStatus === 'pending_verification' || b.paymentStatus === 'pending' || b.status === 'pending';
     const isPaid = !isPending && (b.paymentStatus === 'paid' || b.paymentStatus === 'completed' || b.status === 'approved');
@@ -9608,10 +9715,13 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               }}
               onToggleStatus={handleToggleTournamentStatus}
               onCopyShareLink={handleCopyTournamentShareLink}
-              onApproveRegistration={(reg) => handleUpdateTournamentRegistrationStatus(reg, 'paid', 'confirmed')}
-              onRejectRegistration={(reg) => handleUpdateTournamentRegistrationStatus(reg, 'rejected', 'cancelled')}
               onViewReceipt={(receiptUrl) => setReceiptLightboxImage(receiptUrl)}
-              actionLoading={actionLoading}
+              onNavigateToCheckouts={() => {
+                setSelectedTournamentForDetails(null);
+                setCheckoutCategoryFilter('tournament');
+                setCheckoutStatusFilter('pending');
+                setActiveTab('checkouts');
+              }}
               formatEventDateLong={formatEventDateLong}
               formatTime12h={formatTime12h}
               userPermissions={getUserEffectivePermissions(user as any)}

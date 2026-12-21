@@ -256,6 +256,8 @@ interface BookingEmailParams {
   ownerCompanyAddress?: string;
   ownerEmail?: string;
   ownerPhone?: string;
+  tournamentId?: string;
+  tournamentGuidelinesUrl?: string;
 }
 
 const getBaseUrl = (): string => {
@@ -618,6 +620,11 @@ export const sendBookingStatusUpdateEmail = async (
   const trackUrl = refCode
     ? `${baseUrl}?view=lookup&ref=${encodeURIComponent(refCode)}`
     : `${baseUrl}?view=lookup`;
+  const guidelinesUrl =
+    booking.tournamentGuidelinesUrl ||
+    (booking.tournamentId
+      ? `${baseUrl}/?tournamentId=${encodeURIComponent(booking.tournamentId)}&expandGuidelines=1#tournament-guidelines`
+      : '');
 
   const subject = `Booking Update: Reservation #${refCode} is ${statusTitle}`;
 
@@ -658,9 +665,16 @@ export const sendBookingStatusUpdateEmail = async (
     <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
       <tr>
         <td align="center">
-          <a href="${trackUrl}" target="_blank" style="display: inline-block; padding: 14px 32px; background-color: #a6e224; color: #0b132b; text-decoration: none; font-size: 14px; font-weight: 800; border-radius: 12px; box-shadow: 0 8px 16px -4px rgba(166, 226, 36, 0.3); text-align: center;">
+          <a href="${trackUrl}" target="_blank" style="display: inline-block; padding: 14px 32px; background-color: #a6e224; color: #0b132b; text-decoration: none; font-size: 14px; font-weight: 800; border-radius: 12px; box-shadow: 0 8px 16px -4px rgba(166, 226, 36, 0.3); text-align: center; margin: 4px;">
             Track Reservation Status &rarr;
           </a>
+          ${
+            guidelinesUrl
+              ? `<a href="${guidelinesUrl}" target="_blank" style="display: inline-block; padding: 14px 28px; background-color: #1e293b; color: #a6e224; border: 1px solid #a6e224; text-decoration: none; font-size: 14px; font-weight: 800; border-radius: 12px; text-align: center; margin: 4px;">
+                  View Tournament Guidelines &rarr;
+                </a>`
+              : ''
+          }
         </td>
       </tr>
     </table>
@@ -675,6 +689,97 @@ export const sendBookingStatusUpdateEmail = async (
   return sendCustomUserEmail({
     toEmail: booking.userEmail,
     toName: booking.userName,
+    subject,
+    message: htmlMessage,
+  });
+};
+
+export interface TournamentRegistrationEmailParams {
+  toEmail: string;
+  playerName: string;
+  tournamentName: string;
+  tournamentType: string;
+  matchFormat: 'singles' | 'doubles';
+  eventDate: string;
+  eventTime: string;
+  venueLocation?: string;
+  totalAmount: number;
+  paymentStatus: 'pending_verification' | 'paid' | 'rejected';
+  registrationId: string;
+  partnerName?: string;
+  guidelinesUrl: string;
+}
+
+export const sendTournamentRegistrationEmail = async (
+  params: TournamentRegistrationEmailParams
+): Promise<{ success: boolean; message: string }> => {
+  const isPaid = params.paymentStatus === 'paid';
+  const statusLabel = isPaid ? 'Confirmed' : 'Pending Payment Verification';
+  const statusColor = isPaid ? '#a6e224' : '#fbbf24';
+  const subject = `Tournament Registration ${isPaid ? 'Confirmed' : 'Received'}: ${params.tournamentName}`;
+
+  const bodyContent = `
+    <p style="margin: 0 0 16px 0; font-size: 15px; color: #e2e8f0; line-height: 1.6;">
+      Hello <strong style="color: #ffffff;">${params.playerName}</strong>,
+    </p>
+    <p style="margin: 0 0 20px 0; font-size: 14px; color: #94a3b8; line-height: 1.6;">
+      Thank you for registering for <strong style="color: #ffffff;">${params.tournamentName}</strong>. Your registration status is currently <strong style="color: ${statusColor};">${statusLabel}</strong>.
+    </p>
+
+    <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #1e293b; border-radius: 14px; border: 1px solid #334155; margin-bottom: 24px;">
+      <tr>
+        <td style="padding: 18px;">
+          <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; color: ${statusColor}; letter-spacing: 1px; margin-bottom: 12px;">
+            🏆 TOURNAMENT REGISTRATION SUMMARY
+          </div>
+          <div style="margin-bottom: 10px;">
+            <span style="font-size: 11px; color: #64748b; display: block; font-weight: 600; text-transform: uppercase;">Reference Code</span>
+            <span style="font-size: 14px; color: #ffffff; font-weight: 800; font-family: monospace;">${params.registrationId}</span>
+          </div>
+          <div style="margin-bottom: 10px;">
+            <span style="font-size: 11px; color: #64748b; display: block; font-weight: 600; text-transform: uppercase;">Event &amp; Division</span>
+            <span style="font-size: 14px; color: #cbd5e1; font-weight: 700;">${params.tournamentName} (${params.tournamentType} &bull; ${params.matchFormat === 'doubles' ? 'Doubles' : 'Singles'})</span>
+          </div>
+          ${
+            params.partnerName
+              ? `<div style="margin-bottom: 10px;">
+                  <span style="font-size: 11px; color: #64748b; display: block; font-weight: 600; text-transform: uppercase;">Partner (+1)</span>
+                  <span style="font-size: 13px; color: #38bdf8; font-weight: 700;">${params.partnerName}</span>
+                </div>`
+              : ''
+          }
+          <div style="margin-bottom: 10px;">
+            <span style="font-size: 11px; color: #64748b; display: block; font-weight: 600; text-transform: uppercase;">Schedule &amp; Venue</span>
+            <span style="font-size: 13px; color: #cbd5e1;">${params.eventDate} &bull; ${params.eventTime}${params.venueLocation ? ` &bull; ${params.venueLocation}` : ''}</span>
+          </div>
+          <div>
+            <span style="font-size: 11px; color: #64748b; display: block; font-weight: 600; text-transform: uppercase;">Entry Fee</span>
+            <span style="font-size: 14px; color: #a6e224; font-weight: 800;">${params.totalAmount > 0 ? `₱${params.totalAmount.toLocaleString()}` : 'FREE'}</span>
+          </div>
+        </td>
+      </tr>
+    </table>
+
+    <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0">
+      <tr>
+        <td align="center">
+          <a href="${params.guidelinesUrl}" target="_blank" style="display: inline-block; padding: 14px 32px; background-color: #a6e224; color: #0b132b; text-decoration: none; font-size: 14px; font-weight: 800; border-radius: 12px; box-shadow: 0 8px 16px -4px rgba(166, 226, 36, 0.3); text-align: center;">
+            View Tournament Guidelines &rarr;
+          </a>
+        </td>
+      </tr>
+    </table>
+  `;
+
+  const htmlMessage = buildHtmlWrapper(
+    'Tournament Registration',
+    params.tournamentName,
+    bodyContent
+  );
+
+  return sendCustomUserEmail({
+    toEmail: params.toEmail,
+    toName: params.playerName,
     subject,
     message: htmlMessage,
   });
@@ -938,6 +1043,8 @@ export interface RefundEmailParams {
   ownerCompanyAddress?: string;
   ownerEmail?: string;
   ownerPhone?: string;
+  tournamentId?: string;
+  tournamentGuidelinesUrl?: string;
 }
 
 export const sendRefundConfirmationEmail = async (
@@ -1052,6 +1159,8 @@ export interface NonRefundableCancellationParams {
   ownerCompanyAddress?: string;
   ownerEmail?: string;
   ownerPhone?: string;
+  tournamentId?: string;
+  tournamentGuidelinesUrl?: string;
 }
 
 export const sendNonRefundableCancellationEmail = async (
@@ -1154,6 +1263,8 @@ export interface PaymentReceiptEmailParams {
   ownerCompanyAddress?: string;
   ownerEmail?: string;
   ownerPhone?: string;
+  tournamentId?: string;
+  tournamentGuidelinesUrl?: string;
 }
 
 export const sendPaymentApprovalReceiptEmail = async (

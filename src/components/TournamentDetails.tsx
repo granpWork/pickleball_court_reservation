@@ -24,10 +24,16 @@ import {
   ArrowRight,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
 } from 'lucide-react';
-import { collection, doc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, query, setDoc, where } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
-import { sendTournamentPlayerVerificationEmail } from '../services/emailService';
+import {
+  resolveVenueNotificationRecipients,
+  sendNewCheckoutAdminNotificationEmail,
+  sendTournamentPlayerVerificationEmail,
+  sendTournamentRegistrationEmail,
+} from '../services/emailService';
 import { FormattedText } from '../utils/formattedTextUtils';
 import type {
   TournamentEvent,
@@ -109,6 +115,50 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   const [copiedGcashNum, setCopiedGcashNum] = useState(false);
   const [isGuidelinesExpanded, setIsGuidelinesExpanded] = useState(false);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('expandGuidelines') === '1' || window.location.hash === '#tournament-guidelines') {
+      setIsGuidelinesExpanded(true);
+      setTimeout(() => {
+        document.getElementById('tournament-guidelines')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db || !tournament.id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'tournament_registrations'), where('tournamentId', '==', tournament.id))
+        );
+        if (cancelled) return;
+        const remoteRegs = snap.docs.map((d) => ({ ...(d.data() as TournamentRegistration), id: d.id }));
+        setRegistrations((prev) => {
+          const map = new Map<string, TournamentRegistration>();
+          prev.forEach((r) => {
+            if (r?.id) map.set(r.id, r);
+          });
+          remoteRegs.forEach((r) => {
+            if (r?.id) map.set(r.id, r);
+          });
+          const merged = Array.from(map.values());
+          try {
+            localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
+      } catch (err) {
+        console.warn('Failed to fetch tournament registrations from Firestore:', err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tournament.id]);
+
   const isLongGuidelines = useMemo(() => {
     const text = tournament.guidelines?.trim() || '';
     return text.length > 220 || text.split('\n').length > 4;
@@ -139,7 +189,6 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   const [partnerName, setPartnerName] = useState('');
   const [partnerPhone, setPartnerPhone] = useState('');
   const [partnerEmail, setPartnerEmail] = useState('');
-  const [partnerDuprId, setPartnerDuprId] = useState('');
 
   // GCash Checkout Fields
   const [gcashReferenceNumber, setGcashReferenceNumber] = useState('');
@@ -159,7 +208,8 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     return tournamentRegs.find(
       (r) =>
         (user?.uid && r.userId === user.uid) ||
-        (uEmail && r.primaryPlayer.email.toLowerCase() === uEmail)
+        (uEmail && r.primaryPlayer.email.toLowerCase() === uEmail) ||
+        (uEmail && r.partnerPlayer?.email?.toLowerCase() === uEmail)
     );
   }, [tournamentRegs, user?.uid, user?.email, primaryEmail]);
 
@@ -200,6 +250,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   };
 
   const handleStartRegistration = () => {
+    if (alreadyRegistered || isFull) return;
     if (!user) {
       try {
         localStorage.setItem('picklepoint_pending_tournament_id', tournament.id);
@@ -251,8 +302,14 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         setErrorMessage('Partner email address must be different from primary player email.');
         return false;
       }
-      if (requiresDupr && !partnerDuprId.trim()) {
-        setErrorMessage('DUPR ID is required for your +1 partner in this DUPR tournament.');
+      const pNorm = partnerEmail.trim().toLowerCase();
+      const partnerAlreadyInTournament = tournamentRegs.some(
+        (r) =>
+          r.primaryPlayer.email.toLowerCase() === pNorm ||
+          r.partnerPlayer?.email?.toLowerCase() === pNorm
+      );
+      if (partnerAlreadyInTournament) {
+        setErrorMessage(`Your partner (${partnerEmail.trim()}) is already registered for this tournament.`);
         return false;
       }
     }
@@ -364,7 +421,6 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
           name: partnerName.trim(),
           email: gEmailNorm,
           phone: partnerPhone.trim(),
-          ...(partnerDuprId.trim() ? { duprId: partnerDuprId.trim() } : {}),
           isRegisteredUser: partnerIsRegistered,
           emailVerified: partnerIsRegistered,
           ...(partnerToken ? { verificationToken: partnerToken } : {}),
@@ -404,6 +460,73 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
       // Send email verification to any unregistered primary or partner email
       const notices: string[] = [];
       const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bookpicklecourt.com';
+      const guidelinesUrl = `${origin}/?tournamentId=${encodeURIComponent(tournament.id)}&expandGuidelines=1#tournament-guidelines`;
+      const eventTimeStr = `${formatTime12h(tournament.startTime)} - ${formatTime12h(tournament.endTime)}`;
+
+      // Send registration confirmation email to primary player & partner
+      sendTournamentRegistrationEmail({
+        toEmail: primaryPlayer.email,
+        playerName: primaryPlayer.name,
+        tournamentName: tournament.name,
+        tournamentType: tournament.tournamentType,
+        matchFormat: tournament.matchFormat,
+        eventDate: tournament.eventDate,
+        eventTime: eventTimeStr,
+        venueLocation: tournament.location || tournament.companyName,
+        totalAmount,
+        paymentStatus: registration.paymentStatus,
+        registrationId: regId,
+        partnerName: partnerPlayer?.name,
+        guidelinesUrl,
+      }).catch((err) => console.warn('Tournament registration email failed:', err));
+
+      if (partnerPlayer?.email) {
+        sendTournamentRegistrationEmail({
+          toEmail: partnerPlayer.email,
+          playerName: partnerPlayer.name,
+          tournamentName: tournament.name,
+          tournamentType: tournament.tournamentType,
+          matchFormat: tournament.matchFormat,
+          eventDate: tournament.eventDate,
+          eventTime: eventTimeStr,
+          venueLocation: tournament.location || tournament.companyName,
+          totalAmount,
+          paymentStatus: registration.paymentStatus,
+          registrationId: regId,
+          partnerName: primaryPlayer.name,
+          guidelinesUrl,
+        }).catch((err) => console.warn('Partner tournament registration email failed:', err));
+      }
+
+      // Notify venue admins so they can review in Checkouts
+      resolveVenueNotificationRecipients({
+        companyId: tournament.companyId,
+        companyName: tournament.companyName,
+        notificationKey: 'notifyNewCheckouts',
+      })
+        .then((recipients) => {
+          recipients.forEach((recipient) => {
+            sendNewCheckoutAdminNotificationEmail({
+              adminEmail: recipient.email,
+              adminName: recipient.name,
+              recipientRole: recipient.roleLabel,
+              bookingType: 'tournament',
+              itemTitle: tournament.name,
+              bookingReference: regId,
+              customerName: partnerPlayer ? `${primaryPlayer.name} & ${partnerPlayer.name}` : primaryPlayer.name,
+              customerEmail: primaryPlayer.email,
+              customerPhone: primaryPlayer.phone,
+              date: tournament.eventDate,
+              slots: [eventTimeStr],
+              totalCost: totalAmount,
+              paymentMethod: registration.paymentMethod,
+              paymentStatus: registration.paymentStatus,
+              gcashReferenceNumber: totalAmount > 0 ? gcashReferenceNumber : undefined,
+              ownerCompanyName: tournament.companyName,
+            }).catch(() => {});
+          });
+        })
+        .catch(() => {});
 
       if (!primaryPlayer.isRegisteredUser && primaryPlayer.verificationToken) {
         await sendTournamentPlayerVerificationEmail({
@@ -415,7 +538,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
           eventDate: tournament.eventDate,
           roleLabel: 'Primary Player',
           verificationUrl: `${origin}/?verify_tournament_player=${encodeURIComponent(primaryPlayer.verificationToken)}`,
-          registerUrl: `${origin}/?view=register`,
+          registerUrl: `${origin}/?view=register&source=tournament&email=${encodeURIComponent(primaryPlayer.email)}&name=${encodeURIComponent(primaryPlayer.name)}`,
         });
         notices.push(`Verification email sent to ${primaryPlayer.email} (Primary Player).`);
       }
@@ -430,7 +553,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
           eventDate: tournament.eventDate,
           roleLabel: 'Partner (+1 Guest)',
           verificationUrl: `${origin}/?verify_tournament_player=${encodeURIComponent(partnerPlayer.verificationToken)}`,
-          registerUrl: `${origin}/?view=register`,
+          registerUrl: `${origin}/?view=register&source=tournament&email=${encodeURIComponent(partnerPlayer.email)}&name=${encodeURIComponent(partnerPlayer.name)}`,
         });
         notices.push(`Verification email sent to ${partnerPlayer.email} (Partner).`);
       }
@@ -621,7 +744,10 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
 
               {/* Guidelines & Rules */}
               {tournament.guidelines && (
-                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
+                <div
+                  id="tournament-guidelines"
+                  className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5" /> Tournament Guidelines &amp; Rules
@@ -703,6 +829,68 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Player Roster */}
+              <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5" /> Player Roster ({filledSpots} / {tournament.maxPlayers})
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-400">
+                    {tournamentRegs.length} {tournamentRegs.length === 1 ? 'Entry' : 'Entries'}
+                  </span>
+                </div>
+
+                {tournamentRegs.length === 0 ? (
+                  <p className="text-xs text-slate-400">
+                    No players registered yet. Be the first to join!
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {tournamentRegs.map((reg, idx) => {
+                      const isPaid = reg.paymentStatus === 'paid';
+                      return (
+                        <div
+                          key={reg.id || idx}
+                          className="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-start justify-between gap-2.5 text-xs"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-white truncate">
+                                {reg.primaryPlayer.name}
+                              </span>
+                              {reg.primaryPlayer.duprId && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                                  DUPR {reg.primaryPlayer.duprId}
+                                </span>
+                              )}
+                            </div>
+                            {reg.partnerPlayer && (
+                              <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-cyan-300">
+                                <span>Partner: {reg.partnerPlayer.name}</span>
+                                {reg.partnerPlayer.duprId && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                                    DUPR {reg.partnerPlayer.duprId}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                              isPaid
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {isPaid ? 'Confirmed' : 'Pending'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               {/* Registration CTA Banner */}
               {alreadyRegistered ? (
@@ -844,19 +1032,37 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                         className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
                       />
                     </div>
-                    {requiresDupr && (
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-amber-300">DUPR ID *</label>
-                        <input
-                          type="text"
-                          required
-                          value={primaryDuprId}
-                          onChange={(e) => setPrimaryDuprId(e.target.value)}
-                          placeholder="e.g. G7MKLM"
-                          className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
-                        />
+                    <div className="space-y-1.5">
+                      <label className={`text-xs font-bold ${requiresDupr ? 'text-amber-300' : 'text-slate-300'}`}>
+                        DUPR ID {requiresDupr ? '*' : '(Optional)'}
+                      </label>
+                      <input
+                        type="text"
+                        required={requiresDupr}
+                        value={primaryDuprId}
+                        onChange={(e) => setPrimaryDuprId(e.target.value)}
+                        placeholder="e.g. G7MKLM"
+                        className={`w-full px-4 py-2.5 rounded-xl bg-slate-950 border text-sm text-white focus:outline-none ${
+                          requiresDupr
+                            ? 'border-amber-500/40 focus:border-amber-400'
+                            : 'border-slate-800 focus:border-brand-lime'
+                        }`}
+                      />
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                        <span className="text-[10px] text-slate-400">
+                          {requiresDupr ? 'Required for this DUPR tournament.' : 'Optional DUPR profile ID.'}
+                        </span>
+                        <a
+                          href="https://dashboard.dupr.com/signup"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-lime hover:underline"
+                        >
+                          <span>Don&apos;t have a DUPR account? Sign up</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
                       </div>
-                    )}
+                    </div>
                   </div>
                 </div>
 
@@ -890,7 +1096,7 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                           className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
                         />
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-1.5 sm:col-span-2">
                         <label className="text-xs font-bold text-slate-300">Partner Valid Email Address *</label>
                         <input
                           type="email"
@@ -900,20 +1106,10 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
                           placeholder="partner@example.com"
                           className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:outline-none focus:border-brand-lime"
                         />
+                        <p className="text-[10px] text-slate-400">
+                          If your partner doesn&apos;t have an account yet, they&apos;ll receive an email link to register and add their DUPR ID.
+                        </p>
                       </div>
-                      {requiresDupr && (
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-bold text-amber-300">Partner DUPR ID *</label>
-                          <input
-                            type="text"
-                            required
-                            value={partnerDuprId}
-                            onChange={(e) => setPartnerDuprId(e.target.value)}
-                            placeholder="e.g. G7MKLM"
-                            className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-amber-500/40 text-sm text-white focus:outline-none focus:border-amber-400"
-                          />
-                        </div>
-                      )}
                     </div>
                   </div>
                 )}

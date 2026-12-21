@@ -16,7 +16,6 @@ import {
   MailCheck,
   MailWarning,
   CheckCircle2,
-  XCircle,
   Eye,
   CreditCard,
   Building2,
@@ -38,7 +37,6 @@ interface AdminTournamentDetailsPageProps {
   tournament: TournamentEvent;
   registrations: TournamentRegistration[];
   canModify: boolean;
-  actionLoading: string | null;
   onBack: () => void;
   onEdit: (tournament: TournamentEvent) => void;
   onDuplicate: (tournament: TournamentEvent) => void;
@@ -46,9 +44,8 @@ interface AdminTournamentDetailsPageProps {
   onDelete: (tournament: TournamentEvent) => void;
   onToggleStatus: (tournament: TournamentEvent) => void;
   onCopyShareLink: (tournamentId: string) => void;
-  onApproveRegistration: (registration: TournamentRegistration) => void;
-  onRejectRegistration: (registration: TournamentRegistration) => void;
   onViewReceipt: (imageUrl: string) => void;
+  onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
   formatTime12h: (timeStr: string) => string;
 }
@@ -57,7 +54,6 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
   tournament,
   registrations,
   canModify,
-  actionLoading,
   onBack,
   onEdit,
   onDuplicate,
@@ -65,9 +61,8 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
   onDelete,
   onToggleStatus,
   onCopyShareLink,
-  onApproveRegistration,
-  onRejectRegistration,
   onViewReceipt,
+  onNavigateToCheckouts,
   formatEventDateLong,
   formatTime12h,
 }) => {
@@ -591,13 +586,25 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
         </div>
       </div>
 
-      {/* Registered Players & GCash Verification Section */}
+      {/* Registered Players & Entries Roster */}
       <div className="glass-panel border border-slate-800 rounded-3xl p-5 sm:p-6 bg-slate-900/40 space-y-4">
-        <div>
-          <h3 className="text-base font-bold text-white">Registered Players &amp; Entries ({activeRegs.length})</h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Review primary &amp; partner registrations, email verification status, and GCash payment receipts.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-white">Registered Players &amp; Entries ({activeRegs.length})</h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Payment receipts and registration approvals are reviewed in the <span className="text-brand-lime font-semibold">Checkouts</span> page.
+            </p>
+          </div>
+          {onNavigateToCheckouts && activeRegs.some((r) => r.paymentStatus === 'pending_verification') && (
+            <button
+              type="button"
+              onClick={onNavigateToCheckouts}
+              className="px-3.5 py-2 rounded-xl bg-brand-lime/10 border border-brand-lime/30 text-brand-lime hover:bg-brand-lime hover:text-dark-bg transition-all text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Review in Checkouts</span>
+            </button>
+          )}
         </div>
 
         {activeRegs.length === 0 ? (
@@ -607,9 +614,7 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
         ) : (
           <div className="space-y-3">
             {activeRegs.map((reg) => {
-              const isPending = reg.paymentStatus === 'pending_verification';
               const isPaid = reg.paymentStatus === 'paid';
-              const isBusy = actionLoading === reg.id;
 
               return (
                 <div
@@ -674,42 +679,6 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                       <div className="text-slate-400 font-mono text-[11px]">
                         GCash Ref: <span className="text-slate-200">{reg.gcashReferenceNumber}</span>
                       </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {reg.receiptImageUrl && (
-                      <button
-                        type="button"
-                        onClick={() => onViewReceipt(reg.receiptImageUrl!)}
-                        className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-brand-lime" />
-                        <span>View Receipt</span>
-                      </button>
-                    )}
-
-                    {canModify && isPending && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => onApproveRegistration(reg)}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Approve</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => onRejectRegistration(reg)}
-                          className="px-3.5 py-2 rounded-xl bg-red-950/40 border border-red-900/50 text-red-300 hover:bg-red-900/50 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>Reject</span>
-                        </button>
-                      </>
                     )}
                   </div>
                 </div>
