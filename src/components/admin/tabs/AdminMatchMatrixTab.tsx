@@ -21,7 +21,13 @@ import {
   AlertCircle,
   Building2,
 } from 'lucide-react';
-import { type Court, type UserPermissions, type OpenPlayMatchRosterItem } from '../adminTypes';
+import {
+  type Court,
+  type UserPermissions,
+  type OpenPlayMatchRosterItem,
+  type TournamentEvent,
+  type TournamentRegistration,
+} from '../adminTypes';
 import { type OpenPlayEvent, normalizeOpenPlayEvent } from '../../OpenPlayDetails';
 import { AdminOpenPlayMatchManagement } from './AdminOpenPlayMatchManagement';
 import { db, isFirebaseConfigured } from '../../../firebase';
@@ -32,6 +38,10 @@ export interface AdminMatchMatrixTabProps {
   courts?: Court[];
   openPlayEvents?: OpenPlayEvent[];
   openPlayRegistrations?: any[];
+  tournaments?: TournamentEvent[];
+  tournamentRegistrations?: TournamentRegistration[];
+  preselectedTournamentId?: string | null;
+  onClearPreselectedTournament?: () => void;
   onRefreshEvents?: () => void;
   userPermissions?: UserPermissions;
   currentAdminEmail?: string;
@@ -45,6 +55,10 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
   courts = [],
   openPlayEvents = [],
   openPlayRegistrations = [],
+  tournaments = [],
+  tournamentRegistrations = [],
+  preselectedTournamentId = null,
+  onClearPreselectedTournament,
   onRefreshEvents,
   currentAdminEmail = 'admin@picklepoint.com',
   myCompany,
@@ -334,6 +348,137 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
     setSelectedCandidateIds(new Set(allCandidates.map((c) => c.id)));
   }, [selectedSourceEventId, openPlayRegistrations]);
 
+  // Tournament Event Import States & Candidate Extraction
+  const [importSourceMode, setImportSourceMode] = useState<'openplay' | 'tournament'>('openplay');
+  const [selectedSourceTournamentId, setSelectedSourceTournamentId] = useState<string>('');
+  const [includePendingTournamentRegs, setIncludePendingTournamentRegs] = useState<boolean>(false);
+  const [pendingLockedPartners, setPendingLockedPartners] = useState<Record<string, string>>({});
+
+  const buildTournamentRosterAndLocks = (
+    tEvent: TournamentEvent | undefined,
+    includePending: boolean
+  ): { candidates: OpenPlayMatchRosterItem[]; lockedMap: Record<string, string> } => {
+    if (!tEvent) return { candidates: [], lockedMap: {} };
+    const regs = tournamentRegistrations.filter(
+      (r) =>
+        r.tournamentId === tEvent.id &&
+        r.status !== 'cancelled' &&
+        (includePending || r.paymentStatus === 'paid')
+    );
+
+    const candidates: OpenPlayMatchRosterItem[] = [];
+    const lockedMap: Record<string, string> = {};
+    const isDoublesTournament = tEvent.matchFormat === 'doubles';
+
+    regs.forEach((r) => {
+      const pId = `t_${r.id}_p`;
+      const gId = `t_${r.id}_g`;
+      const hasPartner = isDoublesTournament && Boolean(r.partnerPlayer?.name);
+
+      candidates.push({
+        id: pId,
+        name: r.primaryPlayer.name,
+        duprId: r.primaryPlayer.duprId || '',
+        type: 'primary',
+        status: 'active',
+        ...(hasPartner
+          ? {
+              lockedPartnerId: gId,
+              lockedPartnerName: r.partnerPlayer!.name,
+            }
+          : {}),
+      });
+
+      if (hasPartner && r.partnerPlayer) {
+        candidates.push({
+          id: gId,
+          name: r.partnerPlayer.name,
+          duprId: r.partnerPlayer.duprId || '',
+          type: 'guest',
+          status: 'active',
+          lockedPartnerId: pId,
+          lockedPartnerName: r.primaryPlayer.name,
+        });
+        lockedMap[pId] = gId;
+        lockedMap[gId] = pId;
+      }
+    });
+
+    return { candidates, lockedMap };
+  };
+
+  const selectedSourceTournament = useMemo(
+    () => tournaments.find((t) => t.id === selectedSourceTournamentId),
+    [tournaments, selectedSourceTournamentId]
+  );
+
+  const { candidates: pulledTournamentCandidates, lockedMap: pulledTournamentLockedMap } = useMemo(
+    () => buildTournamentRosterAndLocks(selectedSourceTournament, includePendingTournamentRegs),
+    [selectedSourceTournament, tournamentRegistrations, includePendingTournamentRegs]
+  );
+
+  const handleImportTournamentRoster = () => {
+    if (!selectedSourceTournament || pulledTournamentCandidates.length === 0) return;
+    const existingNames = new Set(pendingRoster.map((p) => p.name.toLowerCase().trim()));
+    const unique = pulledTournamentCandidates.filter((p) => !existingNames.has(p.name.toLowerCase().trim()));
+    const availableSlots = Math.max(0, maxPlayers - pendingRoster.length);
+    if (availableSlots <= 0) {
+      setErrorMessage(`Maximum capacity of ${maxPlayers} players already reached.`);
+      return;
+    }
+    const capped = unique.slice(0, availableSlots);
+    const cappedIds = new Set(capped.map((c) => c.id));
+    const nextLocks: Record<string, string> = { ...pendingLockedPartners };
+    Object.entries(pulledTournamentLockedMap).forEach(([k, v]) => {
+      if (cappedIds.has(k) && cappedIds.has(v)) {
+        nextLocks[k] = v;
+      }
+    });
+    setPendingLockedPartners(nextLocks);
+    setPendingRoster((prev) => [...prev, ...capped]);
+    if (unique.length > availableSlots) {
+      setErrorMessage(`Only imported ${availableSlots} player(s) to adhere to the ${maxPlayers} max capacity limit.`);
+    } else {
+      setErrorMessage(null);
+    }
+  };
+
+  // Auto-open Create Modal when navigated from Tournament Details "Create Match Matrix"
+  useEffect(() => {
+    if (!preselectedTournamentId) return;
+    const t = tournaments.find((x) => x.id === preselectedTournamentId);
+    if (!t) return;
+
+    const { candidates, lockedMap } = buildTournamentRosterAndLocks(t, false);
+    const formatTime = (timeStr?: string) => {
+      if (!timeStr) return '06:00 PM';
+      if (/am|pm/i.test(timeStr)) return timeStr;
+      const [hStr, mStr] = timeStr.split(':');
+      const h = parseInt(hStr, 10);
+      if (Number.isNaN(h)) return timeStr;
+      const ampm = h >= 12 ? 'PM' : 'AM';
+      const h12 = h % 12 === 0 ? 12 : h % 12;
+      return `${String(h12).padStart(2, '0')}:${mStr || '00'} ${ampm}`;
+    };
+
+    setMatrixTitle(`${t.name} - Match Matrix`);
+    setMatrixDate(t.eventDate || new Date().toISOString().split('T')[0]);
+    setMatrixStartTime(formatTime(t.startTime));
+    setMatrixEndTime(formatTime(t.endTime));
+    setMaxPlayers(Math.max(t.maxPlayers || 16, candidates.length || 4));
+    setRotationRule('winners_stay');
+    setIsDupr(Boolean(t.isDupr));
+    setRosterTab('pull');
+    setImportSourceMode('tournament');
+    setSelectedSourceTournamentId(t.id);
+    setIncludePendingTournamentRegs(false);
+    setPendingRoster(candidates);
+    setPendingLockedPartners(lockedMap);
+    setErrorMessage(null);
+    setIsCreateModalOpen(true);
+    onClearPreselectedTournament?.();
+  }, [preselectedTournamentId, tournaments]);
+
   // Compute headcount / players available in an Open Play event
   const getEventPlayerCount = (ev: OpenPlayEvent): number => {
     const eventRegs = openPlayRegistrations.filter((r) => r.eventId === ev.id && r.status !== 'cancelled');
@@ -369,6 +514,10 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
     setRotationRule('winners_stay');
     setIsDupr(false);
     setSelectedSourceEventId('');
+    setImportSourceMode('openplay');
+    setSelectedSourceTournamentId('');
+    setIncludePendingTournamentRegs(false);
+    setPendingLockedPartners({});
     setPulledCandidates([]);
     setSelectedCandidateIds(new Set());
     setPendingRoster([]);
@@ -505,6 +654,7 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
       isDupr: isDupr,
       isMatchMatrix: true,
       rosterPool: finalRoster,
+      ...(Object.keys(pendingLockedPartners).length > 0 ? { lockedPartners: pendingLockedPartners } : {}),
     };
 
     try {
@@ -520,9 +670,12 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
         }
       }
 
-      // 2. Save roster pool to localStorage for OpenPlayMatchManagement
+      // 2. Save roster pool & locked partners to localStorage for OpenPlayMatchManagement
       if (finalRoster.length > 0) {
         localStorage.setItem(`picklepoint_openplay_roster_${matrixId}`, JSON.stringify(finalRoster));
+      }
+      if (Object.keys(pendingLockedPartners).length > 0) {
+        localStorage.setItem(`picklepoint_openplay_locked_partners_${matrixId}`, JSON.stringify(pendingLockedPartners));
       }
 
       // 3. Save to localMatrices
@@ -1050,59 +1203,166 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
                   </button>
                 </div>
 
-                {/* TAB 1: PULL FROM OPEN PLAY */}
+                {/* TAB 1: PULL FROM OPEN PLAY OR TOURNAMENT */}
                 {rosterTab === 'pull' && (
                   <div className="space-y-3 animate-fade-in min-w-0">
-                    <div className="space-y-1.5 min-w-0">
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                        Select Existing or Completed Open Play Event
-                      </label>
-                      <select
-                        value={selectedSourceEventId}
-                        onChange={(e) => setSelectedSourceEventId(e.target.value)}
-                        className="w-full min-w-0 max-w-full truncate bg-slate-900 border border-slate-700 rounded-xl px-3 sm:px-4 py-2.5 text-xs text-white focus:outline-none focus:border-purple-400 cursor-pointer font-medium"
+                    {/* Source Switcher: Open Play vs Tournament */}
+                    <div className="flex items-center gap-1.5 p-1 bg-slate-900 border border-slate-800 rounded-xl w-fit">
+                      <button
+                        type="button"
+                        onClick={() => setImportSourceMode('openplay')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                          importSourceMode === 'openplay'
+                            ? 'bg-purple-600 text-white'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
                       >
-                        <option value="">-- Choose an Open Play Session --</option>
-                        {openPlayEvents.filter((ev) => !ev.isMatchMatrix).map((ev) => {
-                          const playerCount = getEventPlayerCount(ev);
-                          const playerStr = `${playerCount} ${playerCount === 1 ? 'player' : 'players'}${
-                            ev.maxParticipants ? ` / ${ev.maxParticipants} max` : ''
-                          }`;
-                          return (
-                            <option key={ev.id} value={ev.id}>
-                              {ev.title} ({ev.eventDate}) [{ev.status.toUpperCase()}] • {playerStr}
-                            </option>
-                          );
-                        })}
-                      </select>
+                        Open Play Event
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportSourceMode('tournament')}
+                        className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                          importSourceMode === 'tournament'
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Tournament Event
+                      </button>
                     </div>
 
-                    {pulledCandidates.length > 0 && (
-                      <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
-                          <span className="font-bold text-white">Found {pulledCandidates.length} Attendees</span>
-                          <button
-                            type="button"
-                            onClick={handleImportPulledRoster}
-                            disabled={isPendingCapacityFull}
-                            className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-lg bg-brand-lime text-slate-950 font-black text-xs uppercase tracking-wider hover:bg-lime-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer text-center"
+                    {importSourceMode === 'openplay' ? (
+                      <>
+                        <div className="space-y-1.5 min-w-0">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Select Existing or Completed Open Play Event
+                          </label>
+                          <select
+                            value={selectedSourceEventId}
+                            onChange={(e) => setSelectedSourceEventId(e.target.value)}
+                            className="w-full min-w-0 max-w-full truncate bg-slate-900 border border-slate-700 rounded-xl px-3 sm:px-4 py-2.5 text-xs text-white focus:outline-none focus:border-purple-400 cursor-pointer font-medium"
                           >
-                            {isPendingCapacityFull ? 'Capacity Full' : `+ Import to Matrix (${pulledCandidates.length})`}
-                          </button>
+                            <option value="">-- Choose an Open Play Session --</option>
+                            {openPlayEvents.filter((ev) => !ev.isMatchMatrix).map((ev) => {
+                              const playerCount = getEventPlayerCount(ev);
+                              const playerStr = `${playerCount} ${playerCount === 1 ? 'player' : 'players'}${
+                                ev.maxParticipants ? ` / ${ev.maxParticipants} max` : ''
+                              }`;
+                              return (
+                                <option key={ev.id} value={ev.id}>
+                                  {ev.title} ({ev.eventDate}) [{ev.status.toUpperCase()}] • {playerStr}
+                                </option>
+                              );
+                            })}
+                          </select>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1">
-                          {pulledCandidates.map((c) => (
-                            <div
-                              key={c.id}
-                              className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 flex items-center justify-between gap-1.5 min-w-0"
-                            >
-                              <span className="truncate">{c.name}</span>
-                              {c.duprId && <span className="text-[9px] text-brand-lime font-bold shrink-0">{c.duprId}</span>}
+                        {pulledCandidates.length > 0 && (
+                          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
+                              <span className="font-bold text-white">Found {pulledCandidates.length} Attendees</span>
+                              <button
+                                type="button"
+                                onClick={handleImportPulledRoster}
+                                disabled={isPendingCapacityFull}
+                                className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-lg bg-brand-lime text-slate-950 font-black text-xs uppercase tracking-wider hover:bg-lime-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer text-center"
+                              >
+                                {isPendingCapacityFull ? 'Capacity Full' : `+ Import to Matrix (${pulledCandidates.length})`}
+                              </button>
                             </div>
-                          ))}
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1">
+                              {pulledCandidates.map((c) => (
+                                <div
+                                  key={c.id}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 flex items-center justify-between gap-1.5 min-w-0"
+                                >
+                                  <span className="truncate">{c.name}</span>
+                                  {c.duprId && <span className="text-[9px] text-brand-lime font-bold shrink-0">{c.duprId}</span>}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <div className="space-y-1.5 min-w-0">
+                          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                            Select Tournament Event
+                          </label>
+                          <select
+                            value={selectedSourceTournamentId}
+                            onChange={(e) => setSelectedSourceTournamentId(e.target.value)}
+                            className="w-full min-w-0 max-w-full truncate bg-slate-900 border border-slate-700 rounded-xl px-3 sm:px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400 cursor-pointer font-medium"
+                          >
+                            <option value="">-- Choose a Tournament Event --</option>
+                            {tournaments.map((t) => {
+                              const confirmedCount = tournamentRegistrations
+                                .filter((r) => r.tournamentId === t.id && r.status !== 'cancelled' && r.paymentStatus === 'paid')
+                                .reduce((s, r) => s + (r.totalPlayers || 1), 0);
+                              return (
+                                <option key={t.id} value={t.id}>
+                                  {t.name} ({t.eventDate}) [{t.matchFormat === 'doubles' ? 'DOUBLES' : 'SINGLES'}] • {confirmedCount} confirmed
+                                </option>
+                              );
+                            })}
+                          </select>
                         </div>
-                      </div>
+
+                        {selectedSourceTournament && (
+                          <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={includePendingTournamentRegs}
+                              onChange={(e) => setIncludePendingTournamentRegs(e.target.checked)}
+                              className="rounded border-slate-700 bg-slate-900 text-amber-400 focus:ring-0"
+                            />
+                            <span>Include Pending payment entries</span>
+                          </label>
+                        )}
+
+                        {pulledTournamentCandidates.length > 0 && (
+                          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-white">
+                                  Found {pulledTournamentCandidates.length} Players
+                                </span>
+                                {selectedSourceTournament?.matchFormat === 'doubles' && (
+                                  <span className="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] font-bold">
+                                    Doubles Teams Locked
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleImportTournamentRoster}
+                                disabled={isPendingCapacityFull}
+                                className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-lg bg-brand-lime text-slate-950 font-black text-xs uppercase tracking-wider hover:bg-lime-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer text-center"
+                              >
+                                {isPendingCapacityFull ? 'Capacity Full' : `+ Import to Matrix (${pulledTournamentCandidates.length})`}
+                              </button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1">
+                              {pulledTournamentCandidates.map((c) => (
+                                <div
+                                  key={c.id}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-300 flex items-center justify-between gap-1.5 min-w-0"
+                                >
+                                  <span className="truncate">
+                                    {c.name}
+                                    {c.lockedPartnerName ? ` (Team: ${c.lockedPartnerName})` : ''}
+                                  </span>
+                                  {c.duprId && <span className="text-[9px] text-brand-lime font-bold shrink-0">{c.duprId}</span>}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
                 )}

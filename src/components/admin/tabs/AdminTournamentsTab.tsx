@@ -43,6 +43,7 @@ interface AdminTournamentsTabProps {
   onUpdateRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onDeleteRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onAddRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  onCreateMatchMatrix?: (tournament: TournamentEvent) => void;
   verifiedUsers?: UserAccount[];
   onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
@@ -75,6 +76,7 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
   onUpdateRegistration,
   onDeleteRegistration,
   onAddRegistration,
+  onCreateMatchMatrix,
   verifiedUsers = [],
   onNavigateToCheckouts,
   formatEventDateLong,
@@ -141,6 +143,7 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
         onUpdateRegistration={onUpdateRegistration}
         onDeleteRegistration={onDeleteRegistration}
         onAddRegistration={onAddRegistration}
+        onCreateMatchMatrix={onCreateMatchMatrix}
         verifiedUsers={verifiedUsers}
         onNavigateToCheckouts={onNavigateToCheckouts}
         formatEventDateLong={formatEventDateLong}

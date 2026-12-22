@@ -34,6 +34,7 @@ import {
   UserPlus,
   ChevronDown,
   ChevronUp,
+  LayoutGrid,
 } from 'lucide-react';
 import { sendTournamentPlayerVerificationEmail } from '../../../services/emailService';
 import type { TournamentEvent, TournamentParticipant, TournamentRegistration, UserAccount } from '../adminTypes';
@@ -53,6 +54,7 @@ interface AdminTournamentDetailsPageProps {
   onUpdateRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onDeleteRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onAddRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  onCreateMatchMatrix?: (tournament: TournamentEvent) => void;
   verifiedUsers?: UserAccount[];
   onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
@@ -74,6 +76,7 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
   onUpdateRegistration,
   onDeleteRegistration,
   onAddRegistration,
+  onCreateMatchMatrix,
   verifiedUsers = [],
   onNavigateToCheckouts,
   formatEventDateLong,
@@ -490,12 +493,12 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
     setRosterEditError(null);
 
     const hasPartnerSection = Boolean(editingReg.partnerPlayer || tournament.matchFormat === 'doubles');
-    if (!draftPrimary.emailVerified) {
-      setRosterEditError('Primary player must be a verified user. Search and select a verified player, or use Invite to Team.');
+    if (!draftPrimary.name.trim() || !draftPrimary.phone.trim()) {
+      setRosterEditError('Primary player name and phone number are required.');
       return;
     }
-    if (hasPartnerSection && (!draftPartner || !draftPartner.emailVerified)) {
-      setRosterEditError('Partner (+1) must be a verified user. Search and select a verified player, or use Invite to Team.');
+    if (hasPartnerSection && (!draftPartner || !draftPartner.name.trim() || !draftPartner.phone.trim())) {
+      setRosterEditError('Partner (+1) name and phone number are required.');
       return;
     }
     if (
@@ -1081,6 +1084,18 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                     <span>Edit</span>
                   </button>
 
+                  {onCreateMatchMatrix && (
+                    <button
+                      type="button"
+                      onClick={() => onCreateMatchMatrix(tournament)}
+                      className="py-2 px-3.5 min-h-[40px] rounded-xl bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white transition-all text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-sm"
+                      title="Create Match Matrix from this Tournament"
+                    >
+                      <LayoutGrid className="w-4 h-4" />
+                      <span>Create Match Matrix</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => onDuplicate(tournament)}
@@ -1334,23 +1349,51 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                 </button>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs">
-                <div className="min-w-0">
-                  <div className="font-bold text-white truncate">{draftPrimary.name}</div>
-                  <div className="text-slate-400 font-mono truncate">
-                    {draftPrimary.email}{draftPrimary.phone ? ` • ${draftPrimary.phone}` : ''}
-                    {draftPrimary.duprId ? ` • DUPR ${draftPrimary.duprId}` : ''}
+              <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-slate-400 font-mono truncate">{draftPrimary.email}</div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                      draftPrimary.emailVerified
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {draftPrimary.emailVerified ? 'Verified' : 'Pending Email'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase">Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={draftPrimary.name}
+                      onChange={(e) => setDraftPrimary({ ...draftPrimary, name: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase">Phone Number *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={draftPrimary.phone}
+                      onChange={(e) => setDraftPrimary({ ...draftPrimary, phone: e.target.value })}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-slate-400 uppercase">DUPR ID</label>
+                    <input
+                      type="text"
+                      value={draftPrimary.duprId || ''}
+                      onChange={(e) => setDraftPrimary({ ...draftPrimary, duprId: e.target.value })}
+                      placeholder="e.g. G7MKLM"
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-brand-lime"
+                    />
                   </div>
                 </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
-                    draftPrimary.emailVerified
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-amber-500/20 text-amber-300'
-                  }`}
-                >
-                  {draftPrimary.emailVerified ? 'Verified' : 'Pending Email'}
-                </span>
               </div>
 
               {inviteSlot === 'primary' ? (
@@ -1456,23 +1499,51 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                 </div>
 
                 {draftPartner && (
-                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-bold text-white truncate">{draftPartner.name}</div>
-                      <div className="text-slate-400 font-mono truncate">
-                        {draftPartner.email}{draftPartner.phone ? ` • ${draftPartner.phone}` : ''}
-                        {draftPartner.duprId ? ` • DUPR ${draftPartner.duprId}` : ''}
+                  <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="text-slate-400 font-mono truncate">{draftPartner.email}</div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                          draftPartner.emailVerified
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {draftPartner.emailVerified ? 'Verified' : 'Pending Email'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase">Partner Name *</label>
+                        <input
+                          type="text"
+                          required
+                          value={draftPartner.name}
+                          onChange={(e) => setDraftPartner({ ...draftPartner, name: e.target.value })}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-brand-lime"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase">Partner Phone *</label>
+                        <input
+                          type="tel"
+                          required
+                          value={draftPartner.phone}
+                          onChange={(e) => setDraftPartner({ ...draftPartner, phone: e.target.value })}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-brand-lime"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase">Partner DUPR ID</label>
+                        <input
+                          type="text"
+                          value={draftPartner.duprId || ''}
+                          onChange={(e) => setDraftPartner({ ...draftPartner, duprId: e.target.value })}
+                          placeholder="e.g. G7MKLM"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs focus:outline-none focus:border-brand-lime"
+                        />
                       </div>
                     </div>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
-                        draftPartner.emailVerified
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-amber-500/20 text-amber-300'
-                      }`}
-                    >
-                      {draftPartner.emailVerified ? 'Verified' : 'Pending Email'}
-                    </span>
                   </div>
                 )}
 

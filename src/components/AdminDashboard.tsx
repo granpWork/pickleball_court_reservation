@@ -846,6 +846,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
   const [selectedTournamentForDetails, setSelectedTournamentForDetails] = useState<TournamentEvent | null>(null);
   const [isSubmittingTournament, setIsSubmittingTournament] = useState(false);
   const [deletingTournament, setDeletingTournament] = useState<TournamentEvent | null>(null);
+  const [preselectedMatchMatrixTournamentId, setPreselectedMatchMatrixTournamentId] = useState<string | null>(null);
 
   // Email Modal States
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -9789,6 +9790,11 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               onUpdateRegistration={handleUpdateTournamentRosterEntry}
               onDeleteRegistration={handleDeleteTournamentRosterEntry}
               onAddRegistration={handleCreateTournamentRosterEntry}
+              onCreateMatchMatrix={(tournament) => {
+                setPreselectedMatchMatrixTournamentId(tournament.id);
+                setSelectedTournamentForDetails(null);
+                setActiveTab('match_matrix');
+              }}
               verifiedUsers={filteredUsers.filter((u) => u.status !== 'deleted' && u.status !== 'inactive')}
               onNavigateToCheckouts={() => {
                 setSelectedTournamentForDetails(null);
@@ -9809,6 +9815,10 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               courts={effectiveAdminCourts}
               openPlayEvents={effectiveAdminMatrixEvents}
               openPlayRegistrations={effectiveAdminOpenPlayRegistrations}
+              tournaments={effectiveAdminTournaments}
+              tournamentRegistrations={effectiveAdminTournamentRegistrations}
+              preselectedTournamentId={preselectedMatchMatrixTournamentId}
+              onClearPreselectedTournament={() => setPreselectedMatchMatrixTournamentId(null)}
               onRefreshEvents={fetchData}
               userPermissions={getUserEffectivePermissions(user as any)}
               currentAdminEmail={user?.email || currentUserEmail}
