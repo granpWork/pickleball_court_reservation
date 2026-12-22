@@ -8046,7 +8046,7 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
       ...(p.duprId?.trim() ? { duprId: p.duprId.trim() } : {}),
       isRegisteredUser: p.isRegisteredUser,
       emailVerified: p.emailVerified,
-      ...(p.verificationToken ? { verificationToken: p.verificationToken } : {}),
+      ...(!p.emailVerified && p.verificationToken ? { verificationToken: p.verificationToken } : {}),
     });
 
     const payload: TournamentRegistration = {
@@ -8078,6 +8078,34 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
     });
 
     setBookings((prev) => prev.filter((b) => b.id !== reg.id && b.bookingReference !== reg.id));
+  };
+
+  const handleCreateTournamentRosterEntry = async (newReg: TournamentRegistration) => {
+    const cleanParticipant = (p: TournamentRegistration['primaryPlayer']) => ({
+      name: p.name.trim(),
+      email: p.email.trim().toLowerCase(),
+      phone: p.phone.trim(),
+      ...(p.duprId?.trim() ? { duprId: p.duprId.trim() } : {}),
+      isRegisteredUser: p.isRegisteredUser,
+      emailVerified: p.emailVerified,
+      ...(!p.emailVerified && p.verificationToken ? { verificationToken: p.verificationToken } : {}),
+    });
+
+    const payload: TournamentRegistration = {
+      ...newReg,
+      primaryPlayer: cleanParticipant(newReg.primaryPlayer),
+      ...(newReg.partnerPlayer ? { partnerPlayer: cleanParticipant(newReg.partnerPlayer) } : {}),
+    };
+
+    if (isFirebaseConfigured && db) {
+      await setDoc(doc(db, 'tournament_registrations', payload.id), payload);
+    }
+
+    setTournamentRegistrations((prev) => {
+      const next = [payload, ...prev.filter((r) => r.id !== payload.id)];
+      try { localStorage.setItem('picklepoint_tournament_registrations', JSON.stringify(next)); } catch {}
+      return next;
+    });
   };
 
   // 2b. Scoped Match Matrix Events (includes both dedicated match matrices & open play events for this company)
@@ -9760,6 +9788,8 @@ export default function AdminDashboard({ setView, user, onLogout }: AdminDashboa
               onViewReceipt={(receiptUrl) => setReceiptLightboxImage(receiptUrl)}
               onUpdateRegistration={handleUpdateTournamentRosterEntry}
               onDeleteRegistration={handleDeleteTournamentRosterEntry}
+              onAddRegistration={handleCreateTournamentRosterEntry}
+              verifiedUsers={filteredUsers.filter((u) => u.status !== 'deleted' && u.status !== 'inactive')}
               onNavigateToCheckouts={() => {
                 setSelectedTournamentForDetails(null);
                 setCheckoutCategoryFilter('tournament');

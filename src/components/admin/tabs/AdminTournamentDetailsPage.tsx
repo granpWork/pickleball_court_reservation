@@ -30,8 +30,13 @@ import {
   Copy,
   Ban,
   X,
+  Search,
+  UserPlus,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import type { TournamentEvent, TournamentRegistration } from '../adminTypes';
+import { sendTournamentPlayerVerificationEmail } from '../../../services/emailService';
+import type { TournamentEvent, TournamentParticipant, TournamentRegistration, UserAccount } from '../adminTypes';
 
 interface AdminTournamentDetailsPageProps {
   tournament: TournamentEvent;
@@ -47,6 +52,8 @@ interface AdminTournamentDetailsPageProps {
   onViewReceipt: (imageUrl: string) => void;
   onUpdateRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onDeleteRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  onAddRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  verifiedUsers?: UserAccount[];
   onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
   formatTime12h: (timeStr: string) => string;
@@ -66,56 +73,441 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
   onViewReceipt,
   onUpdateRegistration,
   onDeleteRegistration,
+  onAddRegistration,
+  verifiedUsers = [],
   onNavigateToCheckouts,
   formatEventDateLong,
   formatTime12h,
 }) => {
   const [copied, setCopied] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+  const [isGuidelinesExpanded, setIsGuidelinesExpanded] = useState(false);
   const [editingReg, setEditingReg] = useState<TournamentRegistration | null>(null);
   const [deletingReg, setDeletingReg] = useState<TournamentRegistration | null>(null);
-  const [editPrimaryName, setEditPrimaryName] = useState('');
-  const [editPrimaryEmail, setEditPrimaryEmail] = useState('');
-  const [editPrimaryPhone, setEditPrimaryPhone] = useState('');
-  const [editPrimaryDupr, setEditPrimaryDupr] = useState('');
-  const [editPartnerName, setEditPartnerName] = useState('');
-  const [editPartnerEmail, setEditPartnerEmail] = useState('');
-  const [editPartnerPhone, setEditPartnerPhone] = useState('');
-  const [editPartnerDupr, setEditPartnerDupr] = useState('');
+  const [draftPrimary, setDraftPrimary] = useState<TournamentParticipant | null>(null);
+  const [draftPartner, setDraftPartner] = useState<TournamentParticipant | null>(null);
+  const [primarySearch, setPrimarySearch] = useState('');
+  const [partnerSearch, setPartnerSearch] = useState('');
+  const [inviteSlot, setInviteSlot] = useState<'primary' | 'partner' | null>(null);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [invitePhone, setInvitePhone] = useState('');
+  const [generatedInviteInfo, setGeneratedInviteInfo] = useState<{ slot: string; email: string; url: string } | null>(null);
+  const [copiedInviteUrl, setCopiedInviteUrl] = useState(false);
   const [rosterActionBusy, setRosterActionBusy] = useState(false);
   const [rosterEditError, setRosterEditError] = useState<string | null>(null);
+
+  // Add Team / Add Player Modal State
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addPrimaryName, setAddPrimaryName] = useState('');
+  const [addPrimaryEmail, setAddPrimaryEmail] = useState('');
+  const [addPrimaryPhone, setAddPrimaryPhone] = useState('');
+  const [addPrimaryDupr, setAddPrimaryDupr] = useState('');
+  const [addPrimarySearch, setAddPrimarySearch] = useState('');
+  const [addPartnerName, setAddPartnerName] = useState('');
+  const [addPartnerEmail, setAddPartnerEmail] = useState('');
+  const [addPartnerPhone, setAddPartnerPhone] = useState('');
+  const [addPartnerDupr, setAddPartnerDupr] = useState('');
+  const [addPartnerSearch, setAddPartnerSearch] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const isDoubles = tournament.matchFormat === 'doubles';
+  const requiredSpotsForAdd = isDoubles ? 2 : 1;
+
+  const openAddRosterModal = () => {
+    setAddError(null);
+    setAddPrimaryName('');
+    setAddPrimaryEmail('');
+    setAddPrimaryPhone('');
+    setAddPrimaryDupr('');
+    setAddPrimarySearch('');
+    setAddPartnerName('');
+    setAddPartnerEmail('');
+    setAddPartnerPhone('');
+    setAddPartnerDupr('');
+    setAddPartnerSearch('');
+    setIsAddModalOpen(true);
+  };
+
+  const handleSelectAddVerified = (slot: 'primary' | 'partner', u: UserAccount) => {
+    setAddError(null);
+    if (slot === 'primary') {
+      setAddPrimaryName(u.name || u.email);
+      setAddPrimaryEmail(u.email.trim());
+      setAddPrimaryPhone(u.phone || '');
+      setAddPrimaryDupr(u.duprId || '');
+      setAddPrimarySearch('');
+    } else {
+      setAddPartnerName(u.name || u.email);
+      setAddPartnerEmail(u.email.trim());
+      setAddPartnerPhone(u.phone || '');
+      setAddPartnerDupr(u.duprId || '');
+      setAddPartnerSearch('');
+    }
+  };
+
+  const handleSaveNewRosterEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddRegistration) return;
+    setAddError(null);
+
+    if (filledSpots + requiredSpotsForAdd > tournament.maxPlayers) {
+      setAddError(`Not enough remaining slots (${Math.max(0, tournament.maxPlayers - filledSpots)} left).`);
+      return;
+    }
+
+    const pName = addPrimaryName.trim();
+    const pEmail = addPrimaryEmail.trim().toLowerCase();
+    const pPhone = addPrimaryPhone.trim();
+    if (!pName) {
+      setAddError('Primary player full name is required.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pEmail)) {
+      setAddError('Primary player valid email address is required.');
+      return;
+    }
+    if (!pPhone || pPhone.replace(/\D/g, '').length < 10) {
+      setAddError('Primary player valid phone number is required.');
+      return;
+    }
+
+    const isEmailAlreadyInTournament = (em: string) =>
+      activeRegs.some(
+        (r) =>
+          r.primaryPlayer.email.toLowerCase() === em ||
+          r.partnerPlayer?.email?.toLowerCase() === em
+      );
+
+    if (isEmailAlreadyInTournament(pEmail)) {
+      setAddError(`${pEmail} is already registered in this tournament.`);
+      return;
+    }
+
+    let gName = '';
+    let gEmail = '';
+    let gPhone = '';
+    if (isDoubles) {
+      gName = addPartnerName.trim();
+      gEmail = addPartnerEmail.trim().toLowerCase();
+      gPhone = addPartnerPhone.trim();
+      if (!gName) {
+        setAddError('Partner full name is required.');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gEmail)) {
+        setAddError('Partner valid email address is required.');
+        return;
+      }
+      if (!gPhone || gPhone.replace(/\D/g, '').length < 10) {
+        setAddError('Partner valid phone number is required.');
+        return;
+      }
+      if (gEmail === pEmail) {
+        setAddError('Partner email must be different from primary player email.');
+        return;
+      }
+      if (isEmailAlreadyInTournament(gEmail)) {
+        setAddError(`Partner (${gEmail}) is already registered in this tournament.`);
+        return;
+      }
+    }
+
+    setRosterActionBusy(true);
+    try {
+      const regId = `treg-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bookpicklecourt.com';
+
+      const matchedPrimaryUser = verifiedUsers.find((u) => u.email?.toLowerCase() === pEmail);
+      const primaryToken = matchedPrimaryUser
+        ? undefined
+        : `tv-${Date.now()}-p-${Math.random().toString(36).substring(2, 8)}`;
+
+      const primaryPlayer: TournamentParticipant = {
+        name: pName,
+        email: pEmail,
+        phone: pPhone,
+        ...(addPrimaryDupr.trim()
+          ? { duprId: addPrimaryDupr.trim() }
+          : matchedPrimaryUser?.duprId
+          ? { duprId: matchedPrimaryUser.duprId }
+          : {}),
+        isRegisteredUser: Boolean(matchedPrimaryUser),
+        emailVerified: Boolean(matchedPrimaryUser),
+        ...(primaryToken ? { verificationToken: primaryToken } : {}),
+      };
+
+      let partnerPlayer: TournamentParticipant | undefined;
+      let partnerToken: string | undefined;
+      if (isDoubles) {
+        const matchedPartnerUser = verifiedUsers.find((u) => u.email?.toLowerCase() === gEmail);
+        partnerToken = matchedPartnerUser
+          ? undefined
+          : `tv-${Date.now()}-g-${Math.random().toString(36).substring(2, 8)}`;
+
+        partnerPlayer = {
+          name: gName,
+          email: gEmail,
+          phone: gPhone,
+          ...(addPartnerDupr.trim()
+            ? { duprId: addPartnerDupr.trim() }
+            : matchedPartnerUser?.duprId
+            ? { duprId: matchedPartnerUser.duprId }
+            : {}),
+          isRegisteredUser: Boolean(matchedPartnerUser),
+          emailVerified: Boolean(matchedPartnerUser),
+          ...(partnerToken ? { verificationToken: partnerToken } : {}),
+        };
+      }
+
+      const totalAmount = (tournament.entryPrice || 0) * requiredSpotsForAdd;
+      const newReg: TournamentRegistration = {
+        id: regId,
+        tournamentId: tournament.id,
+        tournamentName: tournament.name,
+        matchFormat: tournament.matchFormat,
+        ...(matchedPrimaryUser?.uid ? { userId: matchedPrimaryUser.uid } : {}),
+        primaryPlayer,
+        ...(partnerPlayer ? { partnerPlayer } : {}),
+        totalPlayers: requiredSpotsForAdd,
+        totalAmount,
+        paymentMethod: totalAmount > 0 ? 'gcash' : 'free',
+        paymentStatus: 'paid',
+        status: 'confirmed',
+        ...(tournament.companyId ? { companyId: tournament.companyId } : {}),
+        ...(tournament.companyName ? { companyName: tournament.companyName } : {}),
+        createdAt: new Date().toISOString(),
+      };
+
+      await onAddRegistration(newReg);
+
+      if (!primaryPlayer.isRegisteredUser && primaryToken) {
+        sendTournamentPlayerVerificationEmail({
+          toEmail: primaryPlayer.email,
+          playerName: primaryPlayer.name,
+          tournamentName: tournament.name,
+          tournamentType: tournament.tournamentType,
+          matchFormat: tournament.matchFormat,
+          eventDate: tournament.eventDate,
+          roleLabel: 'Primary Player',
+          verificationUrl: `${origin}/?verify_tournament_player=${encodeURIComponent(primaryToken)}`,
+          registerUrl: `${origin}/?view=register&source=tournament&regId=${encodeURIComponent(regId)}&slot=primary&email=${encodeURIComponent(primaryPlayer.email)}&name=${encodeURIComponent(primaryPlayer.name)}`,
+        }).catch(() => {});
+      }
+
+      if (partnerPlayer && !partnerPlayer.isRegisteredUser && partnerToken) {
+        sendTournamentPlayerVerificationEmail({
+          toEmail: partnerPlayer.email,
+          playerName: partnerPlayer.name,
+          tournamentName: tournament.name,
+          tournamentType: tournament.tournamentType,
+          matchFormat: tournament.matchFormat,
+          eventDate: tournament.eventDate,
+          roleLabel: 'Partner (+1 Guest)',
+          verificationUrl: `${origin}/?verify_tournament_player=${encodeURIComponent(partnerToken)}`,
+          registerUrl: `${origin}/?view=register&source=tournament&regId=${encodeURIComponent(regId)}&slot=partner&email=${encodeURIComponent(partnerPlayer.email)}&name=${encodeURIComponent(partnerPlayer.name)}`,
+        }).catch(() => {});
+      }
+
+      setIsAddModalOpen(false);
+    } catch (err) {
+      setAddError((err as Error).message || 'Failed to add entry.');
+    } finally {
+      setRosterActionBusy(false);
+    }
+  };
+
+  const isLongText = (text?: string) => {
+    const t = text?.trim() || '';
+    return t.length > 220 || t.split('\n').length > 4;
+  };
+  const isLongDescription = isLongText(tournament.description);
+  const isLongGuidelines = isLongText(tournament.guidelines);
 
   const openEditRegModal = (reg: TournamentRegistration) => {
     setRosterEditError(null);
     setEditingReg(reg);
-    setEditPrimaryName(reg.primaryPlayer.name || '');
-    setEditPrimaryEmail(reg.primaryPlayer.email || '');
-    setEditPrimaryPhone(reg.primaryPlayer.phone || '');
-    setEditPrimaryDupr(reg.primaryPlayer.duprId || '');
-    setEditPartnerName(reg.partnerPlayer?.name || '');
-    setEditPartnerEmail(reg.partnerPlayer?.email || '');
-    setEditPartnerPhone(reg.partnerPlayer?.phone || '');
-    setEditPartnerDupr(reg.partnerPlayer?.duprId || '');
+    setDraftPrimary({ ...reg.primaryPlayer });
+    setDraftPartner(reg.partnerPlayer ? { ...reg.partnerPlayer } : null);
+    setPrimarySearch('');
+    setPartnerSearch('');
+    setInviteSlot(null);
+    setInviteName('');
+    setInviteEmail('');
+    setInvitePhone('');
+    setGeneratedInviteInfo(null);
+    setCopiedInviteUrl(false);
+  };
+
+  const getFilteredVerifiedCandidates = (queryText: string, excludeEmail?: string) => {
+    const q = queryText.trim().toLowerCase();
+    if (!q) return [];
+    const ex = (excludeEmail || '').trim().toLowerCase();
+    return verifiedUsers
+      .filter((u) => {
+        if (!u.email) return false;
+        if (ex && u.email.toLowerCase() === ex) return false;
+        return (
+          (u.name || '').toLowerCase().includes(q) ||
+          u.email.toLowerCase().includes(q) ||
+          (u.phone || '').toLowerCase().includes(q) ||
+          (u.duprId || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 6);
+  };
+
+  const isPlayerInOtherTeam = (email: string) => {
+    if (!editingReg) return false;
+    const norm = email.trim().toLowerCase();
+    return activeRegs.some(
+      (r) =>
+        r.id !== editingReg.id &&
+        (r.primaryPlayer.email.toLowerCase() === norm ||
+          r.partnerPlayer?.email?.toLowerCase() === norm)
+    );
+  };
+
+  const handleSelectVerifiedPlayer = (slot: 'primary' | 'partner', u: UserAccount) => {
+    setRosterEditError(null);
+    if (isPlayerInOtherTeam(u.email)) {
+      setRosterEditError(`${u.name || u.email} is already registered on another team in this tournament.`);
+      return;
+    }
+    const nextPlayer: TournamentParticipant = {
+      name: u.name || u.email,
+      email: u.email.trim().toLowerCase(),
+      phone: u.phone || '',
+      ...(u.duprId ? { duprId: u.duprId } : {}),
+      isRegisteredUser: true,
+      emailVerified: true,
+    };
+    if (slot === 'primary') {
+      if (draftPartner && draftPartner.email.toLowerCase() === nextPlayer.email) {
+        setRosterEditError('Primary player and partner cannot be the same person.');
+        return;
+      }
+      setDraftPrimary(nextPlayer);
+      setPrimarySearch('');
+    } else {
+      if (draftPrimary && draftPrimary.email.toLowerCase() === nextPlayer.email) {
+        setRosterEditError('Primary player and partner cannot be the same person.');
+        return;
+      }
+      setDraftPartner(nextPlayer);
+      setPartnerSearch('');
+    }
+  };
+
+  const handleInviteAndAssignToTeam = async (slot: 'primary' | 'partner') => {
+    if (!editingReg || !onUpdateRegistration) return;
+    setRosterEditError(null);
+    const cleanName = inviteName.trim();
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    const cleanPhone = invitePhone.trim();
+
+    if (!cleanName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setRosterEditError('Please enter a valid full name and email address for the invite.');
+      return;
+    }
+    if (isPlayerInOtherTeam(cleanEmail)) {
+      setRosterEditError(`${cleanEmail} is already registered on another team in this tournament.`);
+      return;
+    }
+    if (slot === 'primary' && draftPartner?.email.toLowerCase() === cleanEmail) {
+      setRosterEditError('Primary player and partner email must be different.');
+      return;
+    }
+    if (slot === 'partner' && draftPrimary?.email.toLowerCase() === cleanEmail) {
+      setRosterEditError('Partner email must be different from primary player email.');
+      return;
+    }
+
+    setRosterActionBusy(true);
+    try {
+      const token = `tv-${Date.now()}-${slot === 'primary' ? 'p' : 'g'}-${Math.random().toString(36).substring(2, 8)}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://bookpicklecourt.com';
+      const teamInviteUrl = `${origin}/?view=register&source=tournament&regId=${encodeURIComponent(editingReg.id)}&slot=${slot}&email=${encodeURIComponent(cleanEmail)}&name=${encodeURIComponent(cleanName)}`;
+      const verificationUrl = `${origin}/?verify_tournament_player=${encodeURIComponent(token)}`;
+
+      const invitedParticipant: TournamentParticipant = {
+        name: cleanName,
+        email: cleanEmail,
+        phone: cleanPhone,
+        isRegisteredUser: false,
+        emailVerified: false,
+        verificationToken: token,
+      };
+
+      const nextPrimary = slot === 'primary' ? invitedParticipant : draftPrimary!;
+      const nextPartner = slot === 'partner' ? invitedParticipant : draftPartner;
+
+      const updatedReg: TournamentRegistration = {
+        ...editingReg,
+        primaryPlayer: nextPrimary,
+        ...(nextPartner ? { partnerPlayer: nextPartner } : {}),
+      };
+
+      await onUpdateRegistration(updatedReg);
+
+      sendTournamentPlayerVerificationEmail({
+        toEmail: cleanEmail,
+        playerName: cleanName,
+        tournamentName: tournament.name,
+        tournamentType: tournament.tournamentType,
+        matchFormat: tournament.matchFormat,
+        eventDate: tournament.eventDate,
+        roleLabel: slot === 'primary' ? 'Primary Player' : 'Partner (+1 Guest)',
+        verificationUrl,
+        registerUrl: teamInviteUrl,
+      }).catch((err) => console.warn('Team invite email failed:', err));
+
+      setEditingReg(updatedReg);
+      if (slot === 'primary') setDraftPrimary(invitedParticipant);
+      else setDraftPartner(invitedParticipant);
+
+      setGeneratedInviteInfo({
+        slot: slot === 'primary' ? 'Primary Player' : 'Partner (+1)',
+        email: cleanEmail,
+        url: teamInviteUrl,
+      });
+      setInviteSlot(null);
+      setInviteName('');
+      setInviteEmail('');
+      setInvitePhone('');
+      try { navigator.clipboard?.writeText(teamInviteUrl); } catch {}
+    } catch (err) {
+      setRosterEditError((err as Error).message || 'Failed to invite player to team.');
+    } finally {
+      setRosterActionBusy(false);
+    }
   };
 
   const handleSaveRosterEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingReg || !onUpdateRegistration) return;
+    if (!editingReg || !onUpdateRegistration || !draftPrimary) return;
     setRosterEditError(null);
-    if (!editPrimaryName.trim() || !editPrimaryEmail.trim() || !editPrimaryPhone.trim()) {
-      setRosterEditError('Primary player name, email, and phone are required.');
+
+    const hasPartnerSection = Boolean(editingReg.partnerPlayer || tournament.matchFormat === 'doubles');
+    if (!draftPrimary.emailVerified) {
+      setRosterEditError('Primary player must be a verified user. Search and select a verified player, or use Invite to Team.');
       return;
     }
-    const hasPartnerSection = Boolean(editingReg.partnerPlayer || tournament.matchFormat === 'doubles');
-    if (hasPartnerSection && (!editPartnerName.trim() || !editPartnerEmail.trim() || !editPartnerPhone.trim())) {
-      setRosterEditError('Partner name, email, and phone are required for doubles entries.');
+    if (hasPartnerSection && (!draftPartner || !draftPartner.emailVerified)) {
+      setRosterEditError('Partner (+1) must be a verified user. Search and select a verified player, or use Invite to Team.');
       return;
     }
     if (
       hasPartnerSection &&
-      editPartnerEmail.trim().toLowerCase() === editPrimaryEmail.trim().toLowerCase()
+      draftPartner &&
+      draftPartner.email.trim().toLowerCase() === draftPrimary.email.trim().toLowerCase()
     ) {
       setRosterEditError('Partner email must be different from primary player email.');
+      return;
+    }
+    if (isPlayerInOtherTeam(draftPrimary.email) || (draftPartner && isPlayerInOtherTeam(draftPartner.email))) {
+      setRosterEditError('Selected player is already registered on another team in this tournament.');
       return;
     }
 
@@ -123,30 +515,8 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
     try {
       const updatedReg: TournamentRegistration = {
         ...editingReg,
-        primaryPlayer: {
-          ...editingReg.primaryPlayer,
-          name: editPrimaryName.trim(),
-          email: editPrimaryEmail.trim().toLowerCase(),
-          phone: editPrimaryPhone.trim(),
-          ...(editPrimaryDupr.trim() ? { duprId: editPrimaryDupr.trim() } : { duprId: undefined }),
-        },
-        ...(hasPartnerSection
-          ? {
-              partnerPlayer: {
-                ...(editingReg.partnerPlayer || {
-                  name: '',
-                  email: '',
-                  phone: '',
-                  isRegisteredUser: false,
-                  emailVerified: false,
-                }),
-                name: editPartnerName.trim(),
-                email: editPartnerEmail.trim().toLowerCase(),
-                phone: editPartnerPhone.trim(),
-                ...(editPartnerDupr.trim() ? { duprId: editPartnerDupr.trim() } : { duprId: undefined }),
-              },
-            }
-          : {}),
+        primaryPlayer: draftPrimary,
+        ...(hasPartnerSection && draftPartner ? { partnerPlayer: draftPartner } : {}),
       };
       await onUpdateRegistration(updatedReg);
       setEditingReg(null);
@@ -555,28 +925,92 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                 )}
               </div>
 
-              {/* Description & Guidelines */}
+              {/* Description & Guidelines (Collapsible when long) */}
               {tournament.description && (
-                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime">
-                    Description &amp; Prizes
+                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime">
+                      Description &amp; Prizes
+                    </div>
+                    {isLongDescription && (
+                      <button
+                        type="button"
+                        onClick={() => setIsDescriptionExpanded((prev) => !prev)}
+                        aria-expanded={isDescriptionExpanded}
+                        className="text-[11px] font-bold text-slate-400 hover:text-brand-lime flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <span>{isDescriptionExpanded ? 'Collapse' : 'Expand'}</span>
+                        {isDescriptionExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
                   </div>
-                  <FormattedText
-                    content={tournament.description}
-                    className="text-xs text-slate-300 leading-relaxed"
-                  />
+                  <div className={isLongDescription && !isDescriptionExpanded ? 'relative max-h-28 overflow-hidden' : undefined}>
+                    <FormattedText
+                      content={tournament.description}
+                      className="text-xs text-slate-300 leading-relaxed"
+                    />
+                    {isLongDescription && !isDescriptionExpanded && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent"
+                      />
+                    )}
+                  </div>
+                  {isLongDescription && (
+                    <button
+                      type="button"
+                      onClick={() => setIsDescriptionExpanded((prev) => !prev)}
+                      aria-expanded={isDescriptionExpanded}
+                      className="pt-0.5 text-xs font-extrabold text-brand-lime hover:text-lime-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>{isDescriptionExpanded ? 'Show Less' : 'Read Full Description'}</span>
+                      {isDescriptionExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+                  )}
                 </div>
               )}
 
               {tournament.guidelines && (
-                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-1">
-                  <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime flex items-center gap-1.5">
-                    <FileText className="w-3.5 h-3.5" /> Tournament Guidelines &amp; Rules
+                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[10px] font-black uppercase tracking-wider text-brand-lime flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5" /> Tournament Guidelines &amp; Rules
+                    </div>
+                    {isLongGuidelines && (
+                      <button
+                        type="button"
+                        onClick={() => setIsGuidelinesExpanded((prev) => !prev)}
+                        aria-expanded={isGuidelinesExpanded}
+                        className="text-[11px] font-bold text-slate-400 hover:text-brand-lime flex items-center gap-1 transition-colors cursor-pointer"
+                      >
+                        <span>{isGuidelinesExpanded ? 'Collapse' : 'Expand'}</span>
+                        {isGuidelinesExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      </button>
+                    )}
                   </div>
-                  <FormattedText
-                    content={tournament.guidelines}
-                    className="text-xs text-slate-300 leading-relaxed"
-                  />
+                  <div className={isLongGuidelines && !isGuidelinesExpanded ? 'relative max-h-28 overflow-hidden' : undefined}>
+                    <FormattedText
+                      content={tournament.guidelines}
+                      className="text-xs text-slate-300 leading-relaxed"
+                    />
+                    {isLongGuidelines && !isGuidelinesExpanded && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent"
+                      />
+                    )}
+                  </div>
+                  {isLongGuidelines && (
+                    <button
+                      type="button"
+                      onClick={() => setIsGuidelinesExpanded((prev) => !prev)}
+                      aria-expanded={isGuidelinesExpanded}
+                      className="pt-0.5 text-xs font-extrabold text-brand-lime hover:text-lime-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>{isGuidelinesExpanded ? 'Show Less' : 'Read Full Guidelines'}</span>
+                      {isGuidelinesExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -694,16 +1128,29 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
               Payment receipts and registration approvals are reviewed in the <span className="text-brand-lime font-semibold">Checkouts</span> page.
             </p>
           </div>
-          {onNavigateToCheckouts && activeRegs.some((r) => r.paymentStatus === 'pending_verification') && (
-            <button
-              type="button"
-              onClick={onNavigateToCheckouts}
-              className="px-3.5 py-2 rounded-xl bg-brand-lime/10 border border-brand-lime/30 text-brand-lime hover:bg-brand-lime hover:text-dark-bg transition-all text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Review in Checkouts</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canModify && onAddRegistration && (
+              <button
+                type="button"
+                disabled={filledSpots + requiredSpotsForAdd > tournament.maxPlayers}
+                onClick={openAddRosterModal}
+                className="px-3.5 py-2 rounded-xl bg-brand-lime text-dark-bg hover:bg-[#a6e224] transition-all text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{isDoubles ? 'Add Team' : 'Add Player'}</span>
+              </button>
+            )}
+            {onNavigateToCheckouts && activeRegs.some((r) => r.paymentStatus === 'pending_verification') && (
+              <button
+                type="button"
+                onClick={onNavigateToCheckouts}
+                className="px-3.5 py-2 rounded-xl bg-brand-lime/10 border border-brand-lime/30 text-brand-lime hover:bg-brand-lime hover:text-dark-bg transition-all text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>Review in Checkouts</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {activeRegs.length === 0 ? (
@@ -812,16 +1259,16 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
         )}
       </div>
 
-      {/* Edit Roster Entry Modal */}
-      {editingReg && (
+      {/* Edit Roster Entry Modal (Verified Player Search + Team-Specific Invite) */}
+      {editingReg && draftPrimary && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
           <form
             onSubmit={handleSaveRosterEdit}
-            className="glass-panel border border-slate-800 rounded-3xl max-w-lg w-full p-6 bg-dark-bg space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="glass-panel border border-slate-800 rounded-3xl max-w-xl w-full p-6 bg-dark-bg space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
-                <Edit2 className="w-4 h-4 text-brand-lime" /> Edit Team / Player
+                <Edit2 className="w-4 h-4 text-brand-lime" /> Edit Team / Replace Player
               </h3>
               <button
                 type="button"
@@ -838,101 +1285,275 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
               </div>
             )}
 
-            <div className="space-y-3">
-              <div className="text-[11px] font-black uppercase tracking-wider text-brand-lime">
-                Primary Player
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="space-y-1">
-                  <label className="text-slate-400 font-bold">Full Name *</label>
+            {generatedInviteInfo && (
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 space-y-2 text-xs">
+                <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4" /> Team invite email sent to {generatedInviteInfo.email} ({generatedInviteInfo.slot})
+                </div>
+                <div className="flex items-center gap-2">
                   <input
                     type="text"
-                    required
-                    value={editPrimaryName}
-                    onChange={(e) => setEditPrimaryName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    readOnly
+                    value={generatedInviteInfo.url}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-200"
                   />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-slate-400 font-bold">Mobile Number *</label>
-                  <input
-                    type="tel"
-                    required
-                    value={editPrimaryPhone}
-                    onChange={(e) => setEditPrimaryPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-slate-400 font-bold">Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={editPrimaryEmail}
-                    onChange={(e) => setEditPrimaryEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-slate-400 font-bold">DUPR ID</label>
-                  <input
-                    type="text"
-                    value={editPrimaryDupr}
-                    onChange={(e) => setEditPrimaryDupr(e.target.value)}
-                    placeholder="e.g. G7MKLM"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      try { navigator.clipboard?.writeText(generatedInviteInfo.url); } catch {}
+                      setCopiedInviteUrl(true);
+                      setTimeout(() => setCopiedInviteUrl(false), 2000);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-brand-lime text-dark-bg font-extrabold text-[11px] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    {copiedInviteUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{copiedInviteUrl ? 'Copied' : 'Copy Link'}</span>
+                  </button>
                 </div>
               </div>
-            </div>
+            )}
 
-            {(editingReg.partnerPlayer || tournament.matchFormat === 'doubles') && (
-              <div className="space-y-3 pt-3 border-t border-slate-800">
-                <div className="text-[11px] font-black uppercase tracking-wider text-cyan-300">
-                  Partner (+1)
+            {/* PRIMARY PLAYER */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-black uppercase tracking-wider text-brand-lime">
+                  Primary Player
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInviteSlot(inviteSlot === 'primary' ? null : 'primary');
+                    setInviteName('');
+                    setInviteEmail('');
+                    setInvitePhone('');
+                  }}
+                  className="text-[11px] font-bold text-cyan-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{inviteSlot === 'primary' ? 'Cancel Invite' : 'Not found? Invite to Team'}</span>
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-white truncate">{draftPrimary.name}</div>
+                  <div className="text-slate-400 font-mono truncate">
+                    {draftPrimary.email}{draftPrimary.phone ? ` • ${draftPrimary.phone}` : ''}
+                    {draftPrimary.duprId ? ` • DUPR ${draftPrimary.duprId}` : ''}
+                  </div>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="space-y-1">
-                    <label className="text-slate-400 font-bold">Partner Name *</label>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                    draftPrimary.emailVerified
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {draftPrimary.emailVerified ? 'Verified' : 'Pending Email'}
+                </span>
+              </div>
+
+              {inviteSlot === 'primary' ? (
+                <div className="p-3.5 rounded-xl bg-slate-900/70 border border-cyan-500/30 space-y-2.5 text-xs">
+                  <div className="font-bold text-cyan-300">Invite New Player to Primary Slot</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
                       type="text"
-                      required
-                      value={editPartnerName}
-                      onChange={(e) => setEditPartnerName(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                      value={inviteName}
+                      onChange={(e) => setInviteName(e.target.value)}
+                      placeholder="Full Name *"
+                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
                     />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-slate-400 font-bold">Partner Mobile *</label>
-                    <input
-                      type="tel"
-                      required
-                      value={editPartnerPhone}
-                      onChange={(e) => setEditPartnerPhone(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-slate-400 font-bold">Partner Email *</label>
                     <input
                       type="email"
-                      required
-                      value={editPartnerEmail}
-                      onChange={(e) => setEditPartnerEmail(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                      placeholder="Valid Email *"
+                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                    <input
+                      type="tel"
+                      value={invitePhone}
+                      onChange={(e) => setInvitePhone(e.target.value)}
+                      placeholder="Mobile (Optional)"
+                      className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-slate-400 font-bold">Partner DUPR ID</label>
+                  <button
+                    type="button"
+                    disabled={rosterActionBusy}
+                    onClick={() => handleInviteAndAssignToTeam('primary')}
+                    className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/30 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>{rosterActionBusy ? 'Sending Invite...' : 'Invite & Assign to Team'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      value={editPartnerDupr}
-                      onChange={(e) => setEditPartnerDupr(e.target.value)}
-                      placeholder="e.g. G7MKLM"
-                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                      value={primarySearch}
+                      onChange={(e) => setPrimarySearch(e.target.value)}
+                      placeholder="Search verified player by name, email, or DUPR ID..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-lime"
                     />
                   </div>
+                  {primarySearch.trim() && (
+                    <div className="rounded-xl border border-slate-800 bg-slate-950 divide-y divide-slate-800/80 max-h-40 overflow-y-auto">
+                      {getFilteredVerifiedCandidates(primarySearch, draftPartner?.email).length === 0 ? (
+                        <div className="p-2.5 text-[11px] text-slate-400">
+                          No verified player matched. Click &ldquo;Invite to Team&rdquo; above to send a team invite link.
+                        </div>
+                      ) : (
+                        getFilteredVerifiedCandidates(primarySearch, draftPartner?.email).map((u) => (
+                          <button
+                            key={u.uid || u.email}
+                            type="button"
+                            onClick={() => handleSelectVerifiedPlayer('primary', u)}
+                            className="w-full px-3 py-2 text-left hover:bg-slate-900 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold text-white truncate">{u.name || u.email}</div>
+                              <div className="text-[11px] text-slate-400 font-mono truncate">
+                                {u.email}{u.duprId ? ` • DUPR ${u.duprId}` : ''}
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold shrink-0">
+                              Select
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
+              )}
+            </div>
+
+            {/* PARTNER (+1) */}
+            {(editingReg.partnerPlayer || tournament.matchFormat === 'doubles') && (
+              <div className="space-y-2.5 pt-3 border-t border-slate-800">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-cyan-300">
+                    Partner (+1)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInviteSlot(inviteSlot === 'partner' ? null : 'partner');
+                      setInviteName('');
+                      setInviteEmail('');
+                      setInvitePhone('');
+                    }}
+                    className="text-[11px] font-bold text-cyan-300 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>{inviteSlot === 'partner' ? 'Cancel Invite' : 'Not found? Invite to Team'}</span>
+                  </button>
+                </div>
+
+                {draftPartner && (
+                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">{draftPartner.name}</div>
+                      <div className="text-slate-400 font-mono truncate">
+                        {draftPartner.email}{draftPartner.phone ? ` • ${draftPartner.phone}` : ''}
+                        {draftPartner.duprId ? ` • DUPR ${draftPartner.duprId}` : ''}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                        draftPartner.emailVerified
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {draftPartner.emailVerified ? 'Verified' : 'Pending Email'}
+                    </span>
+                  </div>
+                )}
+
+                {inviteSlot === 'partner' ? (
+                  <div className="p-3.5 rounded-xl bg-slate-900/70 border border-cyan-500/30 space-y-2.5 text-xs">
+                    <div className="font-bold text-cyan-300">Invite New Player as Partner (+1)</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={inviteName}
+                        onChange={(e) => setInviteName(e.target.value)}
+                        placeholder="Full Name *"
+                        className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                      />
+                      <input
+                        type="email"
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                        placeholder="Valid Email *"
+                        className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                      />
+                      <input
+                        type="tel"
+                        value={invitePhone}
+                        onChange={(e) => setInvitePhone(e.target.value)}
+                        placeholder="Mobile (Optional)"
+                        className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={rosterActionBusy}
+                      onClick={() => handleInviteAndAssignToTeam('partner')}
+                      className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/30 font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>{rosterActionBusy ? 'Sending Invite...' : 'Invite & Assign to Team'}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={partnerSearch}
+                        onChange={(e) => setPartnerSearch(e.target.value)}
+                        placeholder="Search verified partner by name, email, or DUPR ID..."
+                        className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-lime"
+                      />
+                    </div>
+                    {partnerSearch.trim() && (
+                      <div className="rounded-xl border border-slate-800 bg-slate-950 divide-y divide-slate-800/80 max-h-40 overflow-y-auto">
+                        {getFilteredVerifiedCandidates(partnerSearch, draftPrimary.email).length === 0 ? (
+                          <div className="p-2.5 text-[11px] text-slate-400">
+                            No verified player matched. Click &ldquo;Invite to Team&rdquo; above to send a team invite link.
+                          </div>
+                        ) : (
+                          getFilteredVerifiedCandidates(partnerSearch, draftPrimary.email).map((u) => (
+                            <button
+                              key={u.uid || u.email}
+                              type="button"
+                              onClick={() => handleSelectVerifiedPlayer('partner', u)}
+                              className="w-full px-3 py-2 text-left hover:bg-slate-900 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="font-bold text-white truncate">{u.name || u.email}</div>
+                                <div className="text-[11px] text-slate-400 font-mono truncate">
+                                  {u.email}{u.duprId ? ` • DUPR ${u.duprId}` : ''}
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold shrink-0">
+                                Select
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -943,14 +1564,14 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
                 onClick={() => setEditingReg(null)}
                 className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer"
               >
-                Cancel
+                Close
               </button>
               <button
                 type="submit"
                 disabled={rosterActionBusy}
                 className="px-5 py-2 rounded-xl bg-brand-lime text-dark-bg text-xs font-extrabold uppercase tracking-wider hover:bg-[#a6e224] cursor-pointer disabled:opacity-50"
               >
-                {rosterActionBusy ? 'Saving...' : 'Save Changes'}
+                {rosterActionBusy ? 'Saving...' : 'Save Verified Team'}
               </button>
             </div>
           </form>
@@ -1003,6 +1624,221 @@ export const AdminTournamentDetailsPage: React.FC<AdminTournamentDetailsPageProp
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Add Team / Add Player Modal */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
+          <form
+            onSubmit={handleSaveNewRosterEntry}
+            className="glass-panel border border-slate-800 rounded-3xl max-w-xl w-full p-6 bg-dark-bg space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-brand-lime" /> {isDoubles ? 'Add Team (Doubles)' : 'Add Player (Singles)'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsAddModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {addError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs">
+                {addError}
+              </div>
+            )}
+
+            {/* Primary Player */}
+            <div className="space-y-3">
+              <div className="text-[11px] font-black uppercase tracking-wider text-brand-lime">
+                Primary Player
+              </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={addPrimarySearch}
+                  onChange={(e) => setAddPrimarySearch(e.target.value)}
+                  placeholder="Optional: quick-search verified player by name, email, or DUPR ID..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-lime"
+                />
+              </div>
+              {addPrimarySearch.trim() && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950 divide-y divide-slate-800/80 max-h-32 overflow-y-auto">
+                  {getFilteredVerifiedCandidates(addPrimarySearch, addPartnerEmail).map((u) => (
+                    <button
+                      key={u.uid || u.email}
+                      type="button"
+                      onClick={() => handleSelectAddVerified('primary', u)}
+                      className="w-full px-3 py-2 text-left hover:bg-slate-900 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">{u.name || u.email}</div>
+                        <div className="text-[11px] text-slate-400 font-mono truncate">{u.email}</div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold shrink-0">
+                        Autofill
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={addPrimaryName}
+                    onChange={(e) => setAddPrimaryName(e.target.value)}
+                    placeholder="Juan Dela Cruz"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">Phone Number *</label>
+                  <input
+                    type="tel"
+                    required
+                    value={addPrimaryPhone}
+                    onChange={(e) => setAddPrimaryPhone(e.target.value)}
+                    placeholder="09171234567"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">Email Address *</label>
+                  <input
+                    type="email"
+                    required
+                    value={addPrimaryEmail}
+                    onChange={(e) => setAddPrimaryEmail(e.target.value)}
+                    placeholder="player@example.com"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-slate-400 font-bold">DUPR ID (Optional)</label>
+                  <input
+                    type="text"
+                    value={addPrimaryDupr}
+                    onChange={(e) => setAddPrimaryDupr(e.target.value)}
+                    placeholder="e.g. G7MKLM"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Partner (+1) for Doubles */}
+            {isDoubles && (
+              <div className="space-y-3 pt-3 border-t border-slate-800">
+                <div className="text-[11px] font-black uppercase tracking-wider text-cyan-300">
+                  Partner (+1)
+                </div>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={addPartnerSearch}
+                    onChange={(e) => setAddPartnerSearch(e.target.value)}
+                    placeholder="Optional: quick-search verified partner by name, email, or DUPR ID..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-lime"
+                  />
+                </div>
+                {addPartnerSearch.trim() && (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950 divide-y divide-slate-800/80 max-h-32 overflow-y-auto">
+                    {getFilteredVerifiedCandidates(addPartnerSearch, addPrimaryEmail).map((u) => (
+                      <button
+                        key={u.uid || u.email}
+                        type="button"
+                        onClick={() => handleSelectAddVerified('partner', u)}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-900 flex items-center justify-between gap-2 text-xs cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold text-white truncate">{u.name || u.email}</div>
+                          <div className="text-[11px] text-slate-400 font-mono truncate">{u.email}</div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold shrink-0">
+                          Autofill
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner Full Name *</label>
+                    <input
+                      type="text"
+                      required
+                      value={addPartnerName}
+                      onChange={(e) => setAddPartnerName(e.target.value)}
+                      placeholder="Maria Santos"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner Phone Number *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={addPartnerPhone}
+                      onChange={(e) => setAddPartnerPhone(e.target.value)}
+                      placeholder="09189998888"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner Email Address *</label>
+                    <input
+                      type="email"
+                      required
+                      value={addPartnerEmail}
+                      onChange={(e) => setAddPartnerEmail(e.target.value)}
+                      placeholder="partner@example.com"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-slate-400 font-bold">Partner DUPR ID (Optional)</label>
+                    <input
+                      type="text"
+                      value={addPartnerDupr}
+                      onChange={(e) => setAddPartnerDupr(e.target.value)}
+                      placeholder="e.g. G7MKLM"
+                      className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-white focus:outline-none focus:border-brand-lime"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={rosterActionBusy}
+                onClick={() => setIsAddModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={rosterActionBusy}
+                className="px-5 py-2 rounded-xl bg-brand-lime text-dark-bg text-xs font-extrabold uppercase tracking-wider hover:bg-[#a6e224] cursor-pointer disabled:opacity-50"
+              >
+                {rosterActionBusy ? 'Adding...' : isDoubles ? 'Add Team' : 'Add Player'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

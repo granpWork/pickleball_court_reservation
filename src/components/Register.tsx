@@ -43,6 +43,7 @@ export default function Register({ setView, onLoginSuccess, invitationNotice }: 
   const urlEmail = invitationNotice?.email || searchParams.get('email') || '';
   const urlName = searchParams.get('name') || '';
   const isFromTournamentEmail = searchParams.get('source') === 'tournament';
+  const urlTournamentRegId = searchParams.get('regId') || '';
   const invitedCompany = invitationNotice?.company || searchParams.get('company') || '';
   const urlCompanyId = searchParams.get('companyId') || '';
 
@@ -298,6 +299,7 @@ export default function Register({ setView, onLoginSuccess, invitationNotice }: 
                 const tSnap = await getDocs(collection(db, 'tournament_registrations'));
                 const updates: Promise<any>[] = [];
                 tSnap.forEach((d) => {
+                  if (urlTournamentRegId && d.id !== urlTournamentRegId) return;
                   const data = d.data() as any;
                   let changed = false;
                   const nextData: any = { ...data };

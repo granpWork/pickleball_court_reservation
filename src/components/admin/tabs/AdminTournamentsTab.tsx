@@ -22,6 +22,7 @@ import type {
   TournamentEvent,
   TournamentRegistration,
   TournamentType,
+  UserAccount,
   UserPermissions,
 } from '../adminTypes';
 import { AdminTournamentDetailsPage } from './AdminTournamentDetailsPage';
@@ -41,6 +42,8 @@ interface AdminTournamentsTabProps {
   onViewReceipt: (imageUrl: string) => void;
   onUpdateRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
   onDeleteRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  onAddRegistration?: (reg: TournamentRegistration) => Promise<void> | void;
+  verifiedUsers?: UserAccount[];
   onNavigateToCheckouts?: () => void;
   formatEventDateLong: (dateStr: string) => string;
   formatTime12h: (timeStr: string) => string;
@@ -71,6 +74,8 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
   onViewReceipt,
   onUpdateRegistration,
   onDeleteRegistration,
+  onAddRegistration,
+  verifiedUsers = [],
   onNavigateToCheckouts,
   formatEventDateLong,
   formatTime12h,
@@ -135,6 +140,8 @@ export const AdminTournamentsTab: React.FC<AdminTournamentsTabProps> = ({
         onViewReceipt={onViewReceipt}
         onUpdateRegistration={onUpdateRegistration}
         onDeleteRegistration={onDeleteRegistration}
+        onAddRegistration={onAddRegistration}
+        verifiedUsers={verifiedUsers}
         onNavigateToCheckouts={onNavigateToCheckouts}
         formatEventDateLong={formatEventDateLong}
         formatTime12h={formatTime12h}
