@@ -2082,7 +2082,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
             existingIds.add(sp.id);
             existingNames.add(sp.name.toLowerCase().trim());
           } else {
-            // Restore status and attendance
+            // Restore edited player info, status, and attendance
             const found = initialPool.find(
               (p) =>
                 p.id === sp.id ||
@@ -2090,6 +2090,14 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                 p.name.toLowerCase().trim() === sp.name.toLowerCase().trim()
             );
             if (found) {
+              if (sp.name) found.name = sp.name;
+              if (sp.duprId !== undefined) found.duprId = sp.duprId;
+              if (sp.adminDuprId !== undefined) found.adminDuprId = sp.adminDuprId;
+              if (sp.duprRating !== undefined) found.duprRating = sp.duprRating;
+              if (sp.adminDuprRating !== undefined) found.adminDuprRating = sp.adminDuprRating;
+              if (sp.skillLevel) found.skillLevel = sp.skillLevel;
+              if (sp.lockedPartnerId !== undefined) found.lockedPartnerId = sp.lockedPartnerId;
+              if (sp.lockedPartnerName !== undefined) found.lockedPartnerName = sp.lockedPartnerName;
               if (sp.status) found.status = sp.status;
               if (sp.attendanceStatus) {
                 found.attendanceStatus = sp.attendanceStatus;
@@ -2111,15 +2119,15 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
     setPaddleRackQueue(initialPool.filter((p) => p.status === 'active'));
   }, [event.id, registrations, event.skillLevel]);
 
-  // Keep Paddle Rack Queue synced with active players in roster pool
+  // Keep Paddle Rack Queue synced with active players in roster pool (including edited name/DUPR)
   useEffect(() => {
     setPaddleRackQueue((prev) => {
       const activeFromPool = rosterPool.filter((p) => p.status === 'active');
       if (prev.length === 0) return activeFromPool;
-      // Filter out players no longer active
-      const activeIds = new Set(activeFromPool.map((p) => p.id));
-      const filteredPrev = prev.filter((p) => activeIds.has(p.id));
-      // Append any new active players not yet in queue
+      const activeMap = new Map(activeFromPool.map((p) => [p.id, p]));
+      const filteredPrev = prev
+        .filter((p) => activeMap.has(p.id))
+        .map((p) => activeMap.get(p.id) || p);
       const existingIds = new Set(filteredPrev.map((p) => p.id));
       const newlyAdded = activeFromPool.filter((p) => !existingIds.has(p.id));
       return [...filteredPrev, ...newlyAdded];
@@ -3342,9 +3350,35 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
 
   // Update player information (DUPR ID, Rating, Skill Level, Name)
   const handleUpdatePlayer = (updatedItem: OpenPlayMatchRosterItem) => {
-    const oldPlayer = rosterPool.find((p) => p.id === updatedItem.id);
-    const updatedPool = rosterPool.map((p) => (p.id === updatedItem.id ? updatedItem : p));
+    const oldPlayer =
+      rosterPool.find((p) => p.id && p.id === updatedItem.id) ||
+      rosterPool.find((p) => p.name.trim().toLowerCase() === updatedItem.name.trim().toLowerCase());
+
+    const updatedPool = rosterPool.map((p) => {
+      if ((updatedItem.id && p.id === updatedItem.id) || p === oldPlayer) {
+        return { ...p, ...updatedItem };
+      }
+      if (updatedItem.id && p.lockedPartnerId === updatedItem.id) {
+        return { ...p, lockedPartnerName: updatedItem.name.trim() };
+      }
+      return p;
+    });
+
     saveRosterPool(updatedPool);
+
+    // Also sync into local match matrices cache if present
+    try {
+      const matricesStr = localStorage.getItem('picklepoint_match_matrices');
+      if (matricesStr) {
+        const matricesList = JSON.parse(matricesStr);
+        if (Array.isArray(matricesList)) {
+          const nextMatrices = matricesList.map((m: any) =>
+            m?.id === event.id ? { ...m, rosterPool: updatedPool } : m
+          );
+          localStorage.setItem('picklepoint_match_matrices', JSON.stringify(nextMatrices));
+        }
+      }
+    } catch {}
 
     // Sync updated info into existing matches if player name or id matches
     if (oldPlayer) {
@@ -3358,8 +3392,8 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
       const updatedMatches = matches.map((m) => {
         let matchChanged = false;
         const updateP = (p: OpenPlayMatchPlayer): OpenPlayMatchPlayer => {
-          const matchById = p.id && p.id === updatedItem.id;
-          const matchByName = p.name && p.name.trim().toLowerCase() === oldName;
+          const matchById = Boolean(p.id && updatedItem.id && p.id === updatedItem.id);
+          const matchByName = Boolean(p.name && p.name.trim().toLowerCase() === oldName);
           if (matchById || matchByName) {
             matchChanged = true;
             return {

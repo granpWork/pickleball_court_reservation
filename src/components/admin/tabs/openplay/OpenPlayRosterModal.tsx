@@ -114,8 +114,8 @@ export const OpenPlayRosterModal: React.FC<OpenPlayRosterModalProps> = ({
 
   const handleSaveEdit = () => {
     if (!editingPlayer || !editName.trim()) return;
-    const cleanDuprId = editDuprId.trim().toUpperCase() || undefined;
-    const cleanDuprRating = editDuprRating.trim() || undefined;
+    const cleanDuprId = editDuprId.trim().toUpperCase();
+    const cleanDuprRating = editDuprRating.trim();
     const updatedItem: OpenPlayMatchRosterItem = {
       ...editingPlayer,
       name: editName.trim(),
@@ -844,8 +844,17 @@ export const OpenPlayRosterModal: React.FC<OpenPlayRosterModalProps> = ({
         )}
         {/* Edit Player Details Modal Alert */}
         {editingPlayer && (
-          <div className="fixed inset-0 z-60 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in text-left">
-            <div className="glass-panel border border-purple-500/30 rounded-2xl sm:rounded-3xl max-w-lg w-full shadow-2xl bg-slate-900 animate-scale-in max-h-[92vh] flex flex-col overflow-hidden">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-60 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in text-left"
+          >
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSaveEdit();
+              }}
+              className="glass-panel border border-purple-500/30 rounded-2xl sm:rounded-3xl max-w-lg w-full shadow-2xl bg-slate-900 animate-scale-in max-h-[92vh] flex flex-col overflow-hidden"
+            >
               <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-800 bg-slate-950/90 shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center text-purple-400 shrink-0">
@@ -1027,8 +1036,7 @@ export const OpenPlayRosterModal: React.FC<OpenPlayRosterModalProps> = ({
                   Cancel
                 </button>
                 <button
-                  type="button"
-                  onClick={handleSaveEdit}
+                  type="submit"
                   disabled={!editName.trim()}
                   className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-brand-lime hover:bg-lime-400 disabled:opacity-40 text-slate-950 font-black text-xs uppercase tracking-wider transition-all cursor-pointer shadow-md flex items-center gap-1.5"
                 >
@@ -1036,7 +1044,7 @@ export const OpenPlayRosterModal: React.FC<OpenPlayRosterModalProps> = ({
                   <span>Save Changes</span>
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         )}
       </div>
