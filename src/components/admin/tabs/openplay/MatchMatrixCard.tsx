@@ -10,11 +10,12 @@ import {
   GripVertical,
   Lock,
 } from 'lucide-react';
-import type { OpenPlayMatch } from '../../adminTypes';
+import type { OpenPlayMatch, OpenPlayMatchPlayer, OpenPlayMatchRosterItem } from '../../adminTypes';
 import { DuprRatingBadge } from '../../../../utils/duprColorUtils';
 
 interface MatchMatrixCardProps {
   match: OpenPlayMatch;
+  rosterPool?: OpenPlayMatchRosterItem[];
   assignedCourts: string[];
   roundTitle: string;
   onInlineCourtChange: (matchId: string, newCourt: string) => void;
@@ -42,6 +43,7 @@ interface MatchMatrixCardProps {
 
 export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
   match: m,
+  rosterPool = [],
   assignedCourts,
   roundTitle,
   onInlineCourtChange,
@@ -67,6 +69,27 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
   onDragEnd,
 }) => {
   const isHorizontal = orientation === 'horizontal';
+
+  const resolvePlayer = (p: OpenPlayMatchPlayer): OpenPlayMatchPlayer => {
+    if (!rosterPool.length) return p;
+    const pBaseId = (p.id || '').replace(/-primary$/, '');
+    const pName = (p.name || '').trim().toLowerCase();
+    const matched = rosterPool.find((rp) => {
+      const rpBaseId = (rp.id || '').replace(/-primary$/, '');
+      if (p.id && rp.id && (rp.id === p.id || (pBaseId && rpBaseId === pBaseId))) return true;
+      return Boolean(pName && rp.name && rp.name.trim().toLowerCase() === pName);
+    });
+    if (!matched) return p;
+    return {
+      ...p,
+      name: matched.name || p.name,
+      duprId: matched.duprId ?? p.duprId,
+      adminDuprId: matched.adminDuprId ?? p.adminDuprId,
+      duprRating: matched.duprRating ?? p.duprRating,
+      adminDuprRating: matched.adminDuprRating ?? p.adminDuprRating,
+      skillLevel: matched.skillLevel ?? p.skillLevel,
+    };
+  };
 
   const isRedLocked =
     m.teamRed.players.length === 2 &&
@@ -266,7 +289,9 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
 
           {/* Team Red Players List */}
           <div className="space-y-2 min-w-0">
-            {m.teamRed.players.map((p, idx) => (
+            {m.teamRed.players.map((rawP, idx) => {
+              const p = resolvePlayer(rawP);
+              return (
               <div
                 key={idx}
                 className="flex items-center gap-2.5 p-1 rounded-xl hover:bg-slate-900/40 transition-colors min-w-0"
@@ -322,7 +347,8 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -426,7 +452,9 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
 
           {/* Team Blue Players List */}
           <div className="space-y-2 min-w-0">
-            {m.teamBlue.players.map((p, idx) => (
+            {m.teamBlue.players.map((rawP, idx) => {
+              const p = resolvePlayer(rawP);
+              return (
               <div
                 key={idx}
                 className="flex items-center gap-2.5 p-1 rounded-xl hover:bg-slate-900/40 transition-colors min-w-0"
@@ -482,7 +510,8 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

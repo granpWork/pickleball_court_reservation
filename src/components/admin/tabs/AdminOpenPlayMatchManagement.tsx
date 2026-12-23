@@ -3389,10 +3389,14 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
       const newSkill = updatedItem.skillLevel || '';
 
       let anyMatchChanged = false;
+      const updatedBaseId = (updatedItem.id || '').replace(/-primary$/, '');
       const updatedMatches = matches.map((m) => {
         let matchChanged = false;
         const updateP = (p: OpenPlayMatchPlayer): OpenPlayMatchPlayer => {
-          const matchById = Boolean(p.id && updatedItem.id && p.id === updatedItem.id);
+          const pBaseId = (p.id || '').replace(/-primary$/, '');
+          const matchById = Boolean(
+            p.id && updatedItem.id && (p.id === updatedItem.id || (pBaseId && pBaseId === updatedBaseId))
+          );
           const matchByName = Boolean(p.name && p.name.trim().toLowerCase() === oldName);
           if (matchById || matchByName) {
             matchChanged = true;
@@ -3400,7 +3404,9 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
               ...p,
               name: newName,
               duprId: newDupr || undefined,
+              adminDuprId: newDupr || undefined,
               duprRating: newRating || undefined,
+              adminDuprRating: newRating || undefined,
               skillLevel: newSkill || undefined,
             };
           }
@@ -4196,6 +4202,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                       key={`spotlight-${m.id}`}
                       orientation="horizontal"
                       match={m}
+                      rosterPool={rosterPool}
                       assignedCourts={assignedCourts}
                       roundTitle={getRoundTitle(m.round)}
                       lockedPartners={lockedPartners}
@@ -4282,6 +4289,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                         <MatchMatrixCard
                           key={m.id}
                           match={m}
+                          rosterPool={rosterPool}
                           assignedCourts={assignedCourts}
                           roundTitle={getRoundTitle(m.round)}
                           lockedPartners={lockedPartners}
@@ -4372,6 +4380,7 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
                           <MatchMatrixCard
                             key={m.id}
                             match={m}
+                            rosterPool={rosterPool}
                             assignedCourts={assignedCourts}
                             roundTitle={getRoundTitle(roundNum)}
                             lockedPartners={lockedPartners}
