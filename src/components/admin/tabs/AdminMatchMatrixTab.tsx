@@ -20,6 +20,7 @@ import {
   Star,
   AlertCircle,
   Building2,
+  Copy,
 } from 'lucide-react';
 import {
   type Court,
@@ -27,6 +28,7 @@ import {
   type OpenPlayMatchRosterItem,
   type TournamentEvent,
   type TournamentRegistration,
+  type TeamScoringConfig,
 } from '../adminTypes';
 import { type OpenPlayEvent, normalizeOpenPlayEvent } from '../../OpenPlayDetails';
 import { AdminOpenPlayMatchManagement } from './AdminOpenPlayMatchManagement';
@@ -353,6 +355,8 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
   const [selectedSourceTournamentId, setSelectedSourceTournamentId] = useState<string>('');
   const [includePendingTournamentRegs, setIncludePendingTournamentRegs] = useState<boolean>(false);
   const [pendingLockedPartners, setPendingLockedPartners] = useState<Record<string, string>>({});
+  const [pendingTeamScoringConfig, setPendingTeamScoringConfig] = useState<TeamScoringConfig | null>(null);
+  const [duplicateSourceTitle, setDuplicateSourceTitle] = useState<string | null>(null);
 
   const buildTournamentRosterAndLocks = (
     tEvent: TournamentEvent | undefined,
@@ -518,10 +522,126 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
     setSelectedSourceTournamentId('');
     setIncludePendingTournamentRegs(false);
     setPendingLockedPartners({});
+    setPendingTeamScoringConfig(null);
+    setDuplicateSourceTitle(null);
     setPulledCandidates([]);
     setSelectedCandidateIds(new Set());
     setPendingRoster([]);
     setErrorMessage(null);
+    setIsCreateModalOpen(true);
+  };
+
+  // Duplicate an existing Match Matrix or Open Play session into a pre-filled Create modal
+  const handleDuplicateMatrix = (matrix: OpenPlayEvent) => {
+    if (isSuperAdmin) {
+      alert("Super Administrators have read-only view access to Match Matrices and cannot duplicate sessions.");
+      return;
+    }
+
+    setMatrixTitle(`${matrix.title} (Copy)`);
+    setMatrixDate(matrix.eventDate || new Date().toISOString().split('T')[0]);
+    setMatrixStartTime(matrix.startTime || '06:00 PM');
+    setMatrixEndTime(matrix.endTime || '09:00 PM');
+    setMaxPlayers(matrix.maxParticipants || 16);
+    setRotationRule(matrix.rotationRule || 'winners_stay');
+    setIsDupr(Boolean(matrix.isDupr));
+    setSelectedSourceEventId('');
+    setImportSourceMode('openplay');
+    setSelectedSourceTournamentId('');
+    setIncludePendingTournamentRegs(false);
+    setPulledCandidates([]);
+    setSelectedCandidateIds(new Set());
+    setErrorMessage(null);
+
+    // 1. Resolve Roster Pool (prefer localStorage edits -> event.rosterPool -> confirmed Open Play registrations)
+    let copiedRoster: OpenPlayMatchRosterItem[] = [];
+    try {
+      const savedRosterStr = localStorage.getItem(`picklepoint_openplay_roster_${matrix.id}`);
+      if (savedRosterStr) {
+        const parsed = JSON.parse(savedRosterStr);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          copiedRoster = parsed;
+        }
+      }
+    } catch {}
+
+    if (copiedRoster.length === 0 && Array.isArray(matrix.rosterPool) && matrix.rosterPool.length > 0) {
+      copiedRoster = matrix.rosterPool;
+    }
+
+    if (copiedRoster.length === 0) {
+      const eventRegs = openPlayRegistrations.filter(
+        (r) => r.eventId === matrix.id && r.status !== 'cancelled'
+      );
+      eventRegs.forEach((r) => {
+        copiedRoster.push({
+          id: r.id || `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          name: r.userName || r.userEmail || 'Player',
+          duprId: r.duprId || '',
+          duprRating: r.duprRating || '',
+          skillLevel: r.skillLevel || 'Intermediate',
+          type: 'primary',
+          status: 'active',
+          email: r.userEmail,
+          phone: r.userPhone,
+        });
+        if (Array.isArray(r.guests)) {
+          r.guests.forEach((g: any, gIdx: number) => {
+            if (!g?.name) return;
+            copiedRoster.push({
+              id: `${r.id || 'reg'}_g${gIdx}_${Math.random().toString(36).substring(2, 5)}`,
+              name: g.name,
+              duprId: g.duprId || '',
+              duprRating: '',
+              skillLevel: g.skillLevel || r.skillLevel || 'Intermediate',
+              type: 'guest',
+              status: 'active',
+            });
+          });
+        }
+      });
+    }
+
+    // Reset player status to active for the fresh duplicated board
+    const normalizedRoster = copiedRoster.map((item) => ({
+      ...item,
+      status: 'active' as const,
+    }));
+    setPendingRoster(normalizedRoster);
+    if (normalizedRoster.length > (matrix.maxParticipants || 16)) {
+      setMaxPlayers(normalizedRoster.length);
+    }
+
+    // 2. Resolve Locked Partners
+    let copiedLocks: Record<string, string> = {};
+    try {
+      const savedLocksStr = localStorage.getItem(`picklepoint_openplay_locked_partners_${matrix.id}`);
+      if (savedLocksStr) {
+        const parsed = JSON.parse(savedLocksStr);
+        if (parsed && typeof parsed === 'object') {
+          copiedLocks = parsed;
+        }
+      }
+    } catch {}
+    if (Object.keys(copiedLocks).length === 0 && (matrix as any).lockedPartners) {
+      copiedLocks = { ...(matrix as any).lockedPartners };
+    }
+    setPendingLockedPartners(copiedLocks);
+
+    // 3. Resolve Team Scoring Config
+    let copiedScoring: TeamScoringConfig | null = null;
+    try {
+      const savedScoringStr = localStorage.getItem(`picklepoint_team_scoring_${matrix.id}`);
+      if (savedScoringStr) {
+        copiedScoring = JSON.parse(savedScoringStr);
+      }
+    } catch {}
+    if (!copiedScoring && (matrix as any).teamScoringConfig) {
+      copiedScoring = { ...(matrix as any).teamScoringConfig };
+    }
+    setPendingTeamScoringConfig(copiedScoring);
+
+    setDuplicateSourceTitle(matrix.title);
     setIsCreateModalOpen(true);
   };
 
@@ -655,6 +775,7 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
       isMatchMatrix: true,
       rosterPool: finalRoster,
       ...(Object.keys(pendingLockedPartners).length > 0 ? { lockedPartners: pendingLockedPartners } : {}),
+      ...(pendingTeamScoringConfig ? { teamScoringConfig: pendingTeamScoringConfig } : {}),
     };
 
     try {
@@ -677,6 +798,9 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
       if (Object.keys(pendingLockedPartners).length > 0) {
         localStorage.setItem(`picklepoint_openplay_locked_partners_${matrixId}`, JSON.stringify(pendingLockedPartners));
       }
+      if (pendingTeamScoringConfig) {
+        localStorage.setItem(`picklepoint_team_scoring_${matrixId}`, JSON.stringify(pendingTeamScoringConfig));
+      }
 
       // 3. Save to localMatrices
       const updatedMatrices = [newMatrixEvent, ...localMatrices];
@@ -688,6 +812,8 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
       setManualPlayerName('');
       setManualPlayerDupr('');
       setManualPlayerRating('');
+      setPendingTeamScoringConfig(null);
+      setDuplicateSourceTitle(null);
       setIsCreateModalOpen(false);
       // Immediately launch the created matrix!
       setActiveMatrix(newMatrixEvent);
@@ -998,17 +1124,32 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
                 {/* Actions */}
                 <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800">
                   {!isSuperAdmin && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setMatrixToDelete(matrix);
-                      }}
-                      title="Delete Matrix"
-                      className="p-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-all cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setMatrixToDelete(matrix);
+                        }}
+                        title="Delete Matrix"
+                        aria-label="Delete Matrix"
+                        className="p-2.5 rounded-xl bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-all cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDuplicateMatrix(matrix);
+                        }}
+                        title="Duplicate Match Matrix"
+                        aria-label="Duplicate Match Matrix"
+                        className="p-2.5 rounded-xl bg-slate-800/80 hover:bg-purple-500/20 text-slate-400 hover:text-purple-300 transition-all cursor-pointer"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
 
                   <button
@@ -1044,9 +1185,13 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
                   <Grid3X3 className="w-5 h-5 text-brand-lime" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="font-extrabold text-white text-sm sm:text-base truncate">Create New Match Matrix</h3>
+                  <h3 className="font-extrabold text-white text-sm sm:text-base truncate">
+                    {duplicateSourceTitle ? 'Duplicate Match Matrix' : 'Create New Match Matrix'}
+                  </h3>
                   <p className="text-slate-400 text-[11px] sm:text-xs font-medium line-clamp-2 sm:line-clamp-none">
-                    Configure tournament courts, player limits, and pull rosters from Open Play sessions.
+                    {duplicateSourceTitle
+                      ? `Copied settings, roster & locked teams from "${duplicateSourceTitle}" (matches & scores reset).`
+                      : 'Configure tournament courts, player limits, and pull rosters from Open Play sessions.'}
                   </p>
                 </div>
               </div>
