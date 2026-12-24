@@ -29,6 +29,7 @@ import {
   type TournamentEvent,
   type TournamentRegistration,
   type TeamScoringConfig,
+  type OpenPlayMatch,
 } from '../adminTypes';
 import { type OpenPlayEvent, normalizeOpenPlayEvent } from '../../OpenPlayDetails';
 import { AdminOpenPlayMatchManagement } from './AdminOpenPlayMatchManagement';
@@ -357,6 +358,10 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
   const [pendingLockedPartners, setPendingLockedPartners] = useState<Record<string, string>>({});
   const [pendingTeamScoringConfig, setPendingTeamScoringConfig] = useState<TeamScoringConfig | null>(null);
   const [duplicateSourceTitle, setDuplicateSourceTitle] = useState<string | null>(null);
+  const [pendingDuplicatedMatches, setPendingDuplicatedMatches] = useState<OpenPlayMatch[]>([]);
+  const [includeDuplicatedMatches, setIncludeDuplicatedMatches] = useState<boolean>(true);
+  const [pendingCreatedRounds, setPendingCreatedRounds] = useState<number[]>([]);
+  const [pendingRoundTitles, setPendingRoundTitles] = useState<Record<number, string>>({});
 
   const buildTournamentRosterAndLocks = (
     tEvent: TournamentEvent | undefined,
@@ -524,6 +529,10 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
     setPendingLockedPartners({});
     setPendingTeamScoringConfig(null);
     setDuplicateSourceTitle(null);
+    setPendingDuplicatedMatches([]);
+    setIncludeDuplicatedMatches(true);
+    setPendingCreatedRounds([]);
+    setPendingRoundTitles({});
     setPulledCandidates([]);
     setSelectedCandidateIds(new Set());
     setPendingRoster([]);
@@ -532,7 +541,7 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
   };
 
   // Duplicate an existing Match Matrix or Open Play session into a pre-filled Create modal
-  const handleDuplicateMatrix = (matrix: OpenPlayEvent) => {
+  const handleDuplicateMatrix = async (matrix: OpenPlayEvent) => {
     if (isSuperAdmin) {
       alert("Super Administrators have read-only view access to Match Matrices and cannot duplicate sessions.");
       return;
@@ -640,6 +649,62 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
       copiedScoring = { ...(matrix as any).teamScoringConfig };
     }
     setPendingTeamScoringConfig(copiedScoring);
+
+    // 4. Resolve Rounds & Games (Matches) from localStorage or Firestore
+    let sourceMatches: OpenPlayMatch[] = [];
+    try {
+      const savedMatchesStr = localStorage.getItem(`picklepoint_openplay_matches_${matrix.id}`);
+      if (savedMatchesStr) {
+        const parsed = JSON.parse(savedMatchesStr);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          sourceMatches = parsed;
+        }
+      }
+    } catch {}
+
+    if (sourceMatches.length === 0 && isFirebaseConfigured && db) {
+      try {
+        const snap = await getDocs(query(collection(db, 'openplay_matches'), where('eventId', '==', matrix.id)));
+        sourceMatches = snap.docs.map((d) => ({ ...(d.data() as OpenPlayMatch), id: d.id }));
+      } catch (err) {
+        console.warn('Failed to fetch source matches for duplication:', err);
+      }
+    }
+
+    const sortedMatches = [...sourceMatches].sort((a, b) => (a.round || 1) - (b.round || 1));
+    setPendingDuplicatedMatches(sortedMatches);
+
+    // 5. Resolve Created Rounds (including empty rounds) & Custom Round Titles
+    const roundSet = new Set<number>(sortedMatches.map((m) => m.round || 1));
+    try {
+      const savedRoundsStr = localStorage.getItem(`picklepoint_created_rounds_${matrix.id}`);
+      if (savedRoundsStr) {
+        const parsedRounds = JSON.parse(savedRoundsStr);
+        if (Array.isArray(parsedRounds)) {
+          parsedRounds.forEach((r) => {
+            if (typeof r === 'number' && r > 0) roundSet.add(r);
+          });
+        }
+      }
+    } catch {}
+    const mergedRounds = Array.from(roundSet).sort((a, b) => a - b);
+    setPendingCreatedRounds(mergedRounds);
+
+    let copiedTitles: Record<number, string> = {};
+    try {
+      const savedTitlesStr =
+        localStorage.getItem(`picklepoint_openplay_round_titles_${matrix.id}`) ||
+        localStorage.getItem(`picklepoint_round_titles_${matrix.id}`);
+      if (savedTitlesStr) {
+        const parsedTitles = JSON.parse(savedTitlesStr);
+        if (parsedTitles && typeof parsedTitles === 'object') {
+          copiedTitles = parsedTitles;
+        }
+      }
+    } catch {}
+    setPendingRoundTitles(copiedTitles);
+
+    setIncludeDuplicatedMatches(sortedMatches.length > 0 || mergedRounds.length > 0);
 
     setDuplicateSourceTitle(matrix.title);
     setIsCreateModalOpen(true);
@@ -802,6 +867,66 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
         localStorage.setItem(`picklepoint_team_scoring_${matrixId}`, JSON.stringify(pendingTeamScoringConfig));
       }
 
+      // 2b. Clone rounds & games (matches) with scores/statuses reset if duplicating
+      if (includeDuplicatedMatches && (pendingDuplicatedMatches.length > 0 || pendingCreatedRounds.length > 0)) {
+        if (pendingCreatedRounds.length > 0) {
+          try {
+            localStorage.setItem(`picklepoint_created_rounds_${matrixId}`, JSON.stringify(pendingCreatedRounds));
+          } catch {}
+        }
+        if (Object.keys(pendingRoundTitles).length > 0) {
+          try {
+            localStorage.setItem(`picklepoint_openplay_round_titles_${matrixId}`, JSON.stringify(pendingRoundTitles));
+            localStorage.setItem(`picklepoint_round_titles_${matrixId}`, JSON.stringify(pendingRoundTitles));
+          } catch {}
+        }
+      }
+
+      if (includeDuplicatedMatches && pendingDuplicatedMatches.length > 0) {
+        const baseTs = Date.now();
+        const nowIso = new Date().toISOString();
+        const clonedMatches: OpenPlayMatch[] = pendingDuplicatedMatches.map((m, idx) => {
+          const { winner: _w, ...rest } = m as OpenPlayMatch & { winner?: unknown };
+          return {
+            ...rest,
+            id: `op-match-${matrixId}-r${m.round}-g${idx + 1}-${baseTs}`,
+            eventId: matrixId,
+            status: 'scheduled',
+            teamRed: {
+              players: (m.teamRed?.players || []).map((p) => ({ ...p })),
+              score: 0,
+            },
+            teamBlue: {
+              players: (m.teamBlue?.players || []).map((p) => ({ ...p })),
+              score: 0,
+            },
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+        });
+
+        try {
+          localStorage.setItem(`picklepoint_openplay_matches_${matrixId}`, JSON.stringify(clonedMatches));
+        } catch (e) {
+          console.warn('Failed to save duplicated matches to localStorage:', e);
+        }
+
+        if (isFirebaseConfigured && db) {
+          try {
+            await Promise.all(
+              clonedMatches.map((cm) => {
+                const cleanedMatch = JSON.parse(
+                  JSON.stringify(cm, (_, v) => (v === undefined ? null : v))
+                );
+                return setDoc(doc(db!, 'openplay_matches', cm.id), cleanedMatch);
+              })
+            );
+          } catch (cloudMatchErr) {
+            console.warn('Firestore duplicated matches write warning:', cloudMatchErr);
+          }
+        }
+      }
+
       // 3. Save to localMatrices
       const updatedMatrices = [newMatrixEvent, ...localMatrices];
       setLocalMatrices(updatedMatrices);
@@ -814,6 +939,10 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
       setManualPlayerRating('');
       setPendingTeamScoringConfig(null);
       setDuplicateSourceTitle(null);
+      setPendingDuplicatedMatches([]);
+      setIncludeDuplicatedMatches(true);
+      setPendingCreatedRounds([]);
+      setPendingRoundTitles({});
       setIsCreateModalOpen(false);
       // Immediately launch the created matrix!
       setActiveMatrix(newMatrixEvent);
@@ -1210,6 +1339,25 @@ export const AdminMatchMatrixTab: React.FC<AdminMatchMatrixTabProps> = ({
                 <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-medium">
                   {errorMessage}
                 </div>
+              )}
+
+              {duplicateSourceTitle && (pendingDuplicatedMatches.length > 0 || pendingCreatedRounds.length > 0) && (
+                <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-purple-500/10 border border-purple-500/30 cursor-pointer hover:bg-purple-500/15 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={includeDuplicatedMatches}
+                    onChange={(e) => setIncludeDuplicatedMatches(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded accent-brand-lime cursor-pointer shrink-0"
+                  />
+                  <div className="space-y-0.5 text-xs">
+                    <div className="font-bold text-white">
+                      Copy {pendingCreatedRounds.length || new Set(pendingDuplicatedMatches.map((m) => m.round)).size} Round(s) &amp; {pendingDuplicatedMatches.length} Game(s)
+                    </div>
+                    <p className="text-slate-300 text-[11px]">
+                      Includes all round-robin/scheduled matchups and court assignments with scores reset to 0 and status set to scheduled.
+                    </p>
+                  </div>
+                </label>
               )}
 
               {/* SECTION 1: BASIC MATRIX CONFIGURATION */}
