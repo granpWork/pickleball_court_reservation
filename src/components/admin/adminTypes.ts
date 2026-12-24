@@ -861,6 +861,7 @@ export interface OpenPlayMatch {
   };
   winner?: 'red' | 'blue' | 'tie';
   wasReopened?: boolean;
+  isChampionshipFinal?: boolean;
   sortOrder?: number;
   createdAt: string;
   updatedAt: string;
@@ -902,6 +903,33 @@ export interface PlayerMatchStats {
   pointsConceded: number;
   pointDiff: number;
   courtsBreakdown: Record<string, number>;
+}
+
+export interface TeamScoringConfig {
+  enabled: boolean;
+  pointsPerWin: number;
+  pointsPerLoss: number;
+  enableHeadToHead: boolean;
+  enableChampionshipFinal: boolean;
+  finalTargetPoints: number;
+  finalSideChangePoints: number;
+}
+
+export interface TeamMatchStats {
+  teamId: string;
+  teamName: string;
+  players: OpenPlayMatchPlayer[];
+  isLockedTeam: boolean;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  winRate: number;
+  pointsScored: number;
+  pointsAllowed: number;
+  pointDiff: number;
+  tournamentPoints: number;
+  tiebreakerNote?: string;
 }
 
 /**

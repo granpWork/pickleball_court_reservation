@@ -369,6 +369,16 @@ export const MatchMatrixCard: React.FC<MatchMatrixCardProps> = ({
               VS
             </span>
           )}
+          {m.isChampionshipFinal && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 font-black text-[9px] uppercase tracking-wider whitespace-nowrap">
+              🏆 FINAL (To {m.targetPoints})
+            </span>
+          )}
+          {m.isChampionshipFinal && m.status !== 'completed' && Math.max(m.teamRed.score, m.teamBlue.score) >= 8 && (
+            <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400/50 text-cyan-300 font-bold text-[9px] uppercase whitespace-nowrap">
+              Switch Sides (8+ pts)
+            </span>
+          )}
           {m.status === 'completed' && (
             <span className="px-2 py-0.5 rounded-lg bg-emerald-950/80 border border-emerald-500/50 text-brand-lime font-mono font-black text-[10px] shadow-sm whitespace-nowrap">
               {m.teamRed.score} - {m.teamBlue.score}

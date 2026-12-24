@@ -38,8 +38,11 @@ import {
   type OpenPlayMatchPlayer,
   type OpenPlayMatchRosterItem,
   type PlayerMatchStats,
+  type TeamMatchStats,
+  type TeamScoringConfig,
   type GoogleAiIntegrationSettings,
 } from '../adminTypes';
+import { DEFAULT_TEAM_SCORING_CONFIG } from '../../../utils/teamLeaderboardUtils';
 
 import { MatchMatrixCard } from './openplay/MatchMatrixCard';
 import { MatchMatrixRoundAccordion } from './openplay/MatchMatrixRoundAccordion';
@@ -1177,6 +1180,64 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
   const [leaderboardSortField, setLeaderboardSortField] = useState<'wins' | 'winRate' | 'pointDiff' | 'pointsScored' | 'matches'>('wins');
   const [leaderboardSearch, setLeaderboardSearch] = useState<string>('');
   const [expandedLeaderboardPlayerId, setExpandedLeaderboardPlayerId] = useState<string | null>(null);
+  const [teamScoringConfig, setTeamScoringConfig] = useState<TeamScoringConfig>(() => {
+    try {
+      const saved = localStorage.getItem(`picklepoint_team_scoring_${event.id}`);
+      if (saved) return { ...DEFAULT_TEAM_SCORING_CONFIG, ...JSON.parse(saved) };
+    } catch {}
+    if ((event as any).teamScoringConfig) {
+      return { ...DEFAULT_TEAM_SCORING_CONFIG, ...(event as any).teamScoringConfig };
+    }
+    return DEFAULT_TEAM_SCORING_CONFIG;
+  });
+
+  const handleUpdateTeamScoringConfig = (nextConfig: TeamScoringConfig) => {
+    setTeamScoringConfig(nextConfig);
+    try {
+      localStorage.setItem(`picklepoint_team_scoring_${event.id}`, JSON.stringify(nextConfig));
+    } catch {}
+    if (isFirebaseConfigured && db && event.id) {
+      setDoc(doc(db, 'openplay_events', event.id), { teamScoringConfig: nextConfig }, { merge: true }).catch(() => {});
+    }
+  };
+
+  const handleCreateChampionshipFinal = async (seed1: TeamMatchStats, seed2: TeamMatchStats) => {
+    if (isEffectiveReadOnly) return;
+    const nextRound = allActiveRounds.length > 0 ? Math.max(...allActiveRounds) + 1 : 1;
+    const targetPts = teamScoringConfig.finalTargetPoints || 15;
+    const sideSwitchPts = teamScoringConfig.finalSideChangePoints || 8;
+    const finalMatch: OpenPlayMatch = {
+      id: `match_final_${Date.now()}`,
+      eventId: event.id,
+      round: nextRound,
+      matchName: 'Championship Final',
+      courtName: assignedCourts[0] || 'Court 1',
+      gameType: seed1.players.length === 1 ? 'singles' : 'doubles',
+      targetPoints: targetPts,
+      status: 'scheduled',
+      isChampionshipFinal: true,
+      teamRed: { score: 0, players: seed1.players },
+      teamBlue: { score: 0, players: seed2.players },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextTitles = {
+      ...roundTitles,
+      [nextRound]: `Championship Final (To ${targetPts} • Switch at ${sideSwitchPts})`,
+    };
+    setRoundTitles(nextTitles);
+    try {
+      localStorage.setItem(`picklepoint_openplay_round_titles_${event.id}`, JSON.stringify(nextTitles));
+    } catch {}
+    if (isFirebaseConfigured && db) {
+      setDoc(doc(db, 'openplay_events', event.id), { roundTitles: nextTitles }, { merge: true }).catch(() => {});
+    }
+
+    await persistSingleMatch(finalMatch);
+    setActiveView('matrix');
+    showToast(`Championship Final created: ${seed1.teamName} vs ${seed2.teamName} (First to ${targetPts})`);
+  };
 
   const openGenerateResultsModal = (targetRound?: number | 'all') => {
     const roundToUse = targetRound !== undefined ? targetRound : (allActiveRounds[0] || 1);
@@ -4052,6 +4113,12 @@ export const AdminOpenPlayMatchManagement: React.FC<AdminOpenPlayMatchManagement
         <OpenPlayLeaderboardView
           sortedLeaderboardList={sortedLeaderboardList}
           matches={matches}
+          rosterPool={rosterPool}
+          lockedPartners={lockedPartners}
+          teamScoringConfig={teamScoringConfig}
+          onUpdateTeamScoringConfig={handleUpdateTeamScoringConfig}
+          onCreateChampionshipFinal={handleCreateChampionshipFinal}
+          isReadOnly={isEffectiveReadOnly}
           eventTitle={event.title}
           eventDate={event.eventDate}
           leaderboardSortField={leaderboardSortField}
