@@ -15,6 +15,7 @@ import {
   Lock,
   SlidersHorizontal,
   Award,
+  FileSpreadsheet,
 } from 'lucide-react';
 import type {
   PlayerMatchStats,
@@ -29,6 +30,10 @@ import {
   getTeamMatches,
   DEFAULT_TEAM_SCORING_CONFIG,
 } from '../../../../utils/teamLeaderboardUtils';
+import {
+  buildFullTeamLeaderboardCSV,
+  buildFullIndividualLeaderboardCSV,
+} from '../../../../utils/leaderboardExportUtils';
 
 interface OpenPlayLeaderboardViewProps {
   sortedLeaderboardList: PlayerMatchStats[];
@@ -215,6 +220,37 @@ export const OpenPlayLeaderboardView: React.FC<OpenPlayLeaderboardViewProps> = (
     URL.revokeObjectURL(url);
   };
 
+  const handleExportFullDetailsCSV = () => {
+    const safeTitle = (eventTitle || 'leaderboard').replace(/[^a-z0-9]/gi, '_').toLowerCase();
+    const csv =
+      rankingMode === 'team'
+        ? buildFullTeamLeaderboardCSV({
+            eventTitle,
+            eventDate: _eventDate,
+            teams: displayedTeamList,
+            matches,
+            teamScoringConfig,
+            championshipFinalMatch,
+            getRoundTitle,
+          })
+        : buildFullIndividualLeaderboardCSV({
+            eventTitle,
+            eventDate: _eventDate,
+            players: sortedLeaderboardList,
+            matches,
+            getRoundTitle,
+            getPlayerDuprInfo,
+          });
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeTitle}_full_${rankingMode}_leaderboard.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   // Helper to extract player's DUPR info from matches
   const getPlayerDuprInfo = (playerId?: string, playerName?: string) => {
     if (!playerId && !playerName) return null;
@@ -304,6 +340,15 @@ export const OpenPlayLeaderboardView: React.FC<OpenPlayLeaderboardViewProps> = (
             >
               <Download className="w-3.5 h-3.5 text-dark-bg" />
               <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportFullDetailsCSV}
+              className="flex-1 sm:flex-initial px-4 py-2 rounded-xl bg-brand-lime hover:bg-lime-400 text-dark-bg font-extrabold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-brand-lime/20 hover:scale-[1.01]"
+              title="Export Full Leaderboard Details (Standings, Tiebreakers, Final & Match History)"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-dark-bg" />
+              <span>Export Full Details</span>
             </button>
             <button
               type="button"

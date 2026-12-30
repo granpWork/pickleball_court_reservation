@@ -2018,10 +2018,10 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
           </div>
         )}
 
-        {/* MAIN 2-COLUMN GRID (Responsive: Header & Info on top for mobile, Poster gallery below it; Desktop: 2-column side-by-side) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 text-left items-start">
-          {/* POSTER GALLERY: Order 2 on mobile (below header), Order 1 on Desktop (sticky left column) */}
-          <div className="order-2 lg:order-1 lg:col-span-4 space-y-3 lg:sticky lg:top-6">
+        {/* MAIN STACKED LAYOUT (Poster full-view on top before header on both mobile & desktop, Event Info & Roster below) */}
+        <div className="space-y-6 lg:space-y-8 text-left">
+          {/* POSTER GALLERY: Top full-view hero */}
+          <div className="space-y-3">
             {(() => {
               const safeIdx = allPosters.length > 0 ? Math.min(activePosterIdx, allPosters.length - 1) : 0;
               const currentPoster = allPosters[safeIdx] || null;
@@ -2031,8 +2031,8 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
                 <>
                   <div
                     onClick={() => currentPoster && setLightboxImage(currentPoster.url)}
-                    className={`w-full aspect-[16/10] sm:aspect-[4/3] lg:aspect-[3/4] rounded-2xl sm:rounded-3xl bg-slate-950 border border-slate-800 overflow-hidden relative shadow-2xl group ${
-                      currentPoster ? 'cursor-zoom-in' : ''
+                    className={`w-full rounded-2xl sm:rounded-3xl bg-slate-950 border border-slate-800 overflow-hidden relative shadow-2xl group ${
+                      currentPoster ? 'cursor-zoom-in' : 'h-56 sm:h-72'
                     }`}
                   >
                     {currentPoster ? (
@@ -2040,9 +2040,7 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
                         <img
                           src={currentPoster.url}
                           alt={`${event.title} - ${currentPoster.label}`}
-                          className={`w-full h-full transition-transform duration-500 group-hover:scale-105 ${
-                            currentPoster.isRule ? 'object-contain bg-slate-950' : 'object-cover'
-                          }`}
+                          className="w-full h-auto max-h-[80vh] object-contain mx-auto block transition-transform duration-500 group-hover:scale-[1.01]"
                         />
 
                         {/* Top label & slide counter */}
@@ -2107,7 +2105,7 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
 
                   {/* Unified Thumbnail Switcher Strip (shown when >= 2 posters) */}
                   {hasMultiple && (
-                    <div className="grid grid-cols-4 gap-2">
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
                       {allPosters.map((poster, idx) => {
                         const isSelected = idx === safeIdx;
                         return (
@@ -2115,7 +2113,7 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
                             key={`thumb-${idx}`}
                             type="button"
                             onClick={() => setActivePosterIdx(idx)}
-                            className={`relative aspect-[3/4] rounded-xl overflow-hidden border transition-all cursor-pointer bg-slate-950 ${
+                            className={`relative w-16 sm:w-20 aspect-[3/4] rounded-xl overflow-hidden border transition-all cursor-pointer bg-slate-950 ${
                               isSelected
                                 ? poster.isRule
                                   ? 'border-amber-400 ring-2 ring-amber-400/40 scale-[1.02]'
@@ -2148,8 +2146,8 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
             })()}
           </div>
 
-          {/* RIGHT COLUMN: Stacked Event Info, House Rules, & Roster Hub (Order 1 on mobile, Order 2 on Desktop) */}
-          <div className="order-1 lg:order-2 lg:col-span-8 space-y-6">
+          {/* EVENT INFO, HOUSE RULES & ROSTER HUB */}
+          <div className="space-y-6">
             {/* 1. Header & Event Info Box */}
             <div className="glass-panel bg-gradient-to-br from-slate-900 via-slate-950 to-dark-bg border border-slate-800/80 rounded-2xl sm:rounded-3xl p-5 sm:p-6 md:p-8 shadow-2xl relative overflow-hidden text-left space-y-5 sm:space-y-6">
               <div className="absolute top-0 right-0 w-96 h-96 bg-brand-lime/5 rounded-full blur-3xl pointer-events-none" />
