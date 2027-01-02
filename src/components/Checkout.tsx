@@ -9,6 +9,7 @@ import type { Voucher, VoucherRedemptionRecord } from './admin/adminTypes';
 import { db, isFirebaseConfigured } from '../firebase';
 import { doc, getDoc, setDoc, getDocs, collection, query, where, updateDoc } from 'firebase/firestore';
 import { sendBookingConfirmationEmail, sendOpenPlayInvitationEmail, sendNewCheckoutAdminNotificationEmail, resolveVenueNotificationRecipients } from '../services/emailService';
+import { computeOpenPlayRemainingSlots, getMaxAllowedGuests, type CapacityRegistrationLike } from '../utils/openPlayCapacityUtils';
 
 interface CheckoutProps {
   setView: (view: 'landing' | 'login' | 'register' | 'admin' | 'details' | 'checkout' | 'lookup' | 'openplay') => void;
@@ -29,6 +30,7 @@ interface CheckoutProps {
     totalCost: number;
     basePricePerSpot?: number;
     maxAvailableSlots?: number;
+    openPlayMaxParticipants?: number;
     companyId?: string;
     courtOwnerId?: string;
     gcashAccountId?: string;
@@ -296,16 +298,70 @@ export default function Checkout({
   });
   const [guestEmailErrors, setGuestEmailErrors] = useState<{ [key: number]: string }>({});
   const [guestNameErrors, setGuestNameErrors] = useState<{ [key: number]: string }>({});
+  const [liveAvailableSlots, setLiveAvailableSlots] = useState<number | null>(() =>
+    typeof checkoutDetails?.maxAvailableSlots === 'number' ? checkoutDetails.maxAvailableSlots : null
+  );
 
-  const handlePlayerCountChange = (newCount: number) => {
+  const effectiveMaxSlots = liveAvailableSlots !== null
+    ? liveAvailableSlots
+    : (typeof checkoutDetails?.maxAvailableSlots === 'number' ? checkoutDetails.maxAvailableSlots : 16);
+  const maxAllowedGuests = getMaxAllowedGuests(effectiveMaxSlots, isAddGuestOnly);
+
+  const fetchLiveOpenPlayRemainingSlots = async (): Promise<number | null> => {
+    const targetEventId = checkoutDetails?.openPlayEventId || (isOpenPlay ? checkoutDetails?.courtId : '');
+    if (!isOpenPlay || !targetEventId || !isFirebaseConfigured || !db) return null;
+
+    try {
+      let maxParticipants = checkoutDetails?.openPlayMaxParticipants;
+      if (typeof maxParticipants !== 'number' || maxParticipants <= 0) {
+        const evtSnap = await getDoc(doc(db, 'openplay_events', targetEventId));
+        if (evtSnap.exists()) {
+          maxParticipants = Number((evtSnap.data() as any).maxParticipants) || 0;
+        }
+      }
+      if (!maxParticipants || maxParticipants <= 0) return null;
+
+      const [opRegsSnap, bookingsSnap] = await Promise.all([
+        getDocs(query(collection(db, 'openplay_registrations'), where('eventId', '==', targetEventId))),
+        getDocs(query(collection(db, 'bookings'), where('openPlayEventId', '==', targetEventId))),
+      ]);
+
+      const merged = new Map<string, CapacityRegistrationLike>();
+      bookingsSnap.docs.forEach((d) => {
+        merged.set(d.id, d.data() as CapacityRegistrationLike);
+      });
+      opRegsSnap.docs.forEach((d) => {
+        merged.set(d.id, d.data() as CapacityRegistrationLike);
+      });
+
+      const { availableSlots } = computeOpenPlayRemainingSlots(maxParticipants, Array.from(merged.values()));
+      setLiveAvailableSlots(availableSlots);
+      return availableSlots;
+    } catch (err) {
+      console.warn('Failed to refresh live Open Play capacity:', err);
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpenPlay) return;
+    fetchLiveOpenPlayRemainingSlots().then((fresh) => {
+      if (fresh !== null && fresh >= 1 && playerCount > fresh) {
+        handlePlayerCountChange(fresh, fresh);
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpenPlay, checkoutDetails?.openPlayEventId, checkoutDetails?.courtId]);
+
+  const handlePlayerCountChange = (newCount: number, overrideMaxSlots?: number) => {
     if (isDuprSession) {
       setPlayerCount(1);
       setGuests([]);
       return;
     }
     const minCount = 1;
-    const maxCount = checkoutDetails?.maxAvailableSlots || 16;
-    const clamped = Math.max(minCount, Math.min(maxCount, newCount));
+    const maxCount = typeof overrideMaxSlots === 'number' ? overrideMaxSlots : effectiveMaxSlots;
+    const clamped = Math.max(minCount, Math.min(Math.max(1, maxCount), newCount));
     setPlayerCount(clamped);
 
     const neededGuests = isAddGuestOnly ? clamped : (clamped - 1);
@@ -1423,12 +1479,27 @@ export default function Checkout({
   };
 
   // Handle Form Submission
-  const handlePaymentSubmit = (e: React.FormEvent) => {
+  const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isOpenPlay && checkoutDetails?.maxAvailableSlots !== undefined && checkoutDetails.maxAvailableSlots <= 0) {
-      setError('This Open Play session is fully booked. Registration capacity has been reached.');
-      setIsErrorModalOpen(true);
-      return;
+    if (isOpenPlay) {
+      const freshSlots = await fetchLiveOpenPlayRemainingSlots();
+      const slotsToCheck = freshSlots !== null ? freshSlots : effectiveMaxSlots;
+      if (slotsToCheck <= 0) {
+        setError('This Open Play session is fully booked. Registration capacity has been reached.');
+        setIsErrorModalOpen(true);
+        return;
+      }
+      if (playerCount > slotsToCheck) {
+        const allowedGuests = getMaxAllowedGuests(slotsToCheck, isAddGuestOnly);
+        handlePlayerCountChange(slotsToCheck, slotsToCheck);
+        setError(
+          allowedGuests === 0
+            ? `Only ${slotsToCheck} slot remaining. You cannot add guests for this booking.`
+            : `Only ${slotsToCheck} slot(s) remaining (max +${allowedGuests} ${allowedGuests === 1 ? 'guest' : 'guests'}). Your guest count has been adjusted.`
+        );
+        setIsErrorModalOpen(true);
+        return;
+      }
     }
     if (!name.trim() || !email.trim() || !phone.trim()) {
       setError('Please fill in your contact information.');
@@ -2065,10 +2136,19 @@ export default function Checkout({
                                 </span>
                               )}
                             </h4>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
-                              {isDuprSession
-                                ? 'Guest reservations (+1) are disabled for DUPR rated sessions.'
-                                : 'Select total spots to reserve for yourself and your guests.'}
+                            <p className="text-[11px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-2">
+                              <span>
+                                {isDuprSession
+                                  ? 'Guest reservations (+1) are disabled for DUPR rated sessions.'
+                                  : 'Select total spots to reserve for yourself and your guests.'}
+                              </span>
+                              {!isDuprSession && (
+                                <span className="px-2 py-0.5 rounded-full bg-slate-950 border border-brand-lime/30 text-brand-lime text-[10px] font-bold">
+                                  {maxAllowedGuests === 0
+                                    ? `No guests allowed (${effectiveMaxSlots} slot left)`
+                                    : `Max +${maxAllowedGuests} ${maxAllowedGuests === 1 ? 'Guest' : 'Guests'} (${effectiveMaxSlots} ${effectiveMaxSlots === 1 ? 'slot' : 'slots'} left)`}
+                                </span>
+                              )}
                             </p>
                           </div>
 
@@ -2102,7 +2182,7 @@ export default function Checkout({
                             <button
                               type="button"
                               onClick={() => handlePlayerCountChange(playerCount + 1)}
-                              disabled={isDuprSession || playerCount >= (checkoutDetails?.maxAvailableSlots || 16)}
+                              disabled={isDuprSession || playerCount >= effectiveMaxSlots}
                               className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 text-brand-lime font-extrabold text-sm flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                             >
                               +

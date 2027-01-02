@@ -41,6 +41,7 @@ import { db, isFirebaseConfigured } from '../firebase';
 import { doc, getDoc, collection, getDocs, setDoc, query, where, updateDoc, onSnapshot, arrayUnion, deleteDoc } from 'firebase/firestore';
 import type { OpenPlayMatch } from './admin/adminTypes';
 import { DuprRatingBadge } from '../utils/duprColorUtils';
+import { getRegistrationSpotCount } from '../utils/openPlayCapacityUtils';
 
 export interface OpenPlayChatMessage {
   id: string;
@@ -1272,6 +1273,7 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
       rentals: [],
       basePricePerSpot: event.registrationFee,
       maxAvailableSlots: availableSlots,
+      openPlayMaxParticipants: event.maxParticipants,
       totalCost: event.registrationFee,
       companyId: event.companyId,
       courtOwnerId: event.createdByUid,
@@ -1410,7 +1412,10 @@ export default function OpenPlayDetails({ eventId, initialEvent, user, onNavigat
     userRegistration && !isPendingJoining && (userRegistration.status === 'approved' || userRegistration.paymentStatus === 'paid')
   );
 
-  const activeRegistrationsCount = useMemo(() => activeRegistrations.reduce((acc, r) => acc + (r.playerCount || 1), 0), [activeRegistrations]);
+  const activeRegistrationsCount = useMemo(
+    () => activeRegistrations.reduce((acc, r) => acc + getRegistrationSpotCount(r), 0),
+    [activeRegistrations]
+  );
   const availableSlots = event ? Math.max(0, event.maxParticipants - activeRegistrationsCount) : 0;
   const isFull = availableSlots <= 0;
   const isExpired = event

@@ -35,6 +35,7 @@ import {
   sendTournamentRegistrationEmail,
 } from '../services/emailService';
 import { FormattedText } from '../utils/formattedTextUtils';
+import { compressImageFileToDataUrl } from '../utils/imageCompressionUtils';
 import type {
   TournamentEvent,
   TournamentParticipant,
@@ -218,10 +219,16 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
   const isPendingJoining = Boolean(existingUserReg && existingUserReg.paymentStatus === 'pending_verification');
 
   const filledSpots = useMemo(
-    () => tournamentRegs.reduce((sum, r) => sum + (r.totalPlayers || 1), 0),
+    () =>
+      tournamentRegs.reduce(
+        (sum, r) => sum + Math.max(r.totalPlayers || 1, r.partnerPlayer ? 2 : 1),
+        0
+      ),
     [tournamentRegs]
   );
-  const isFull = filledSpots >= tournament.maxPlayers;
+  const spotsRemaining = Math.max(0, tournament.maxPlayers - filledSpots);
+  const totalPlayers: 1 | 2 = isDoubles ? 2 : 1;
+  const isFull = spotsRemaining < totalPlayers;
 
   useEffect(() => {
     if (!user || alreadyRegistered || isFull) return;
@@ -234,12 +241,10 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     } catch (e) {}
   }, [user, tournament.id, alreadyRegistered, isFull]);
 
-  const spotsRemaining = Math.max(0, tournament.maxPlayers - filledSpots);
   const capacityPercent = tournament.maxPlayers > 0
     ? Math.min(100, Math.round((filledSpots / tournament.maxPlayers) * 100))
     : 0;
 
-  const totalPlayers: 1 | 2 = isDoubles ? 2 : 1;
   const totalAmount = tournament.entryPrice * totalPlayers;
 
   const handleCopyGcashNumber = () => {
@@ -331,16 +336,21 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
     }
   };
 
-  const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setReceiptImageUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setErrorMessage(null);
+    try {
+      const compressedDataUrl = await compressImageFileToDataUrl(file);
+      setReceiptImageUrl(compressedDataUrl);
+    } catch (err: unknown) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : 'Failed to process receipt image. Please try a smaller screenshot.'
+      );
+    }
   };
 
   const lookupRegisteredEmails = async (): Promise<Set<string>> => {
@@ -386,10 +396,40 @@ export const TournamentDetails: React.FC<TournamentDetailsProps> = ({
         setErrorMessage('Please upload your GCash payment receipt screenshot.');
         return;
       }
+      if (receiptImageUrl.length > 950_000) {
+        setErrorMessage('Your receipt image is too large. Please remove and re-upload a smaller screenshot.');
+        return;
+      }
     }
 
     setIsSubmitting(true);
     try {
+      // Live Firestore capacity re-check to prevent concurrent over-booking
+      if (isFirebaseConfigured && db && tournament.maxPlayers > 0) {
+        try {
+          const liveSnap = await getDocs(
+            query(collection(db, 'tournament_registrations'), where('tournamentId', '==', tournament.id))
+          );
+          const liveFilled = liveSnap.docs.reduce((sum, d) => {
+            const data = d.data() as { status?: string; totalPlayers?: number; partnerPlayer?: unknown };
+            if (data.status === 'cancelled') return sum;
+            return sum + Math.max(data.totalPlayers || 1, data.partnerPlayer ? 2 : 1);
+          }, 0);
+          const liveRemaining = Math.max(0, tournament.maxPlayers - liveFilled);
+          if (liveRemaining < totalPlayers) {
+            setErrorMessage(
+              liveRemaining === 0
+                ? 'This tournament is now full. No remaining slots are available.'
+                : `Not enough remaining slots (${liveRemaining} left; ${totalPlayers} required).`
+            );
+            setIsSubmitting(false);
+            return;
+          }
+        } catch (capErr) {
+          console.warn('Live tournament capacity check warning:', capErr);
+        }
+      }
+
       const registeredEmails = await lookupRegisteredEmails();
       const regId = `treg-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
